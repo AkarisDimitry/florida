@@ -169,13 +169,13 @@ body[data-view="map"] .banner, body[data-view="gate"] .banner { display: none; }
 .tabbar {
   position: fixed; z-index: 45; left: 50%; transform: translateX(-50%);
   bottom: calc(10px + var(--safe-b)); width: min(500px, calc(100vw - 24px)); height: var(--tabbar-h);
-  padding: 6px; display: grid; grid-template-columns: repeat(6, 1fr);
+  padding: 6px; display: grid; grid-template-columns: repeat(5, 1fr);
   border-radius: 26px; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow-lg);
   backdrop-filter: blur(20px) saturate(1.7); -webkit-backdrop-filter: blur(20px) saturate(1.7);
 }
 body[data-view="gate"] .tabbar { display: none; }
 .tabbar::before {
-  content: ""; position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc((100% - 12px) / 6);
+  content: ""; position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc((100% - 12px) / 5);
   border-radius: 20px; background: var(--accent-soft);
   transform: translateX(calc(var(--tab-i, 0) * 100%)); transition: transform 0.5s var(--spring);
 }
@@ -185,7 +185,7 @@ body[data-view="gate"] .tabbar { display: none; }
   font-size: 0.72rem; font-weight: 650; color: var(--muted); transition: color 0.25s;
 }
 .tab .ico { transition: transform 0.4s var(--spring); }
-/* Con seis pestañas, en pantallas estrechas se usan los nombres cortos («Plan» en vez de «Itinerario»). */
+/* Con cinco pestañas, en pantallas estrechas se usan los nombres cortos («Plan» en vez de «Itinerario»). */
 .tab .short { display: none; }
 @media (max-width: 439px) {
   .tab .full:not(:only-child) { display: none; }
@@ -251,11 +251,11 @@ body[data-view="gate"] .tabbar { display: none; }
 .food-when .day-dot { width: 9px; height: 9px; box-shadow: none; }
 
 .card {
-  position: relative; overflow: hidden; display: flex; gap: 12px; padding: 14px 14px 14px 18px; margin-bottom: 10px;
+  position: relative; display: flex; gap: 12px; padding: 14px 14px 14px 18px; margin-bottom: 10px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm);
   transition: transform 0.35s var(--ease), box-shadow 0.3s;
 }
-.card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--c, var(--accent)); }
+.card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; border-radius: var(--radius) 0 0 var(--radius); background: var(--c, var(--accent)); }
 @media (hover: hover) { .card:hover { transform: translateY(-2px); box-shadow: var(--shadow); } }
 .card-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 2.9rem; }
 .card-time { font-size: 0.82rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -1286,3 +1286,70 @@ input[type="date"], input[type="time"] { -webkit-appearance: none; appearance: n
 @media (max-width: 460px) { .awards { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 1000px) { .awards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .pcards { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
+
+
+/* ============ simplificación del itinerario ============ */
+/* Menú «⋯»: un <details> con botones; así cada tarjeta y cada día enseñan 1–3 botones en vez de 4–5. */
+.menu { position: relative; margin: 0; padding: 0; border: 0; }
+.menu > summary { display: grid; place-items: center; padding: 0; color: var(--muted); }
+.menu[open] > summary { background: var(--accent-soft); color: var(--accent); }
+.menu-list {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 210px; display: grid; gap: 2px; padding: 6px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-lg); animation: pop 0.2s var(--spring); transform-origin: top right;
+}
+.menu-list > button, .menu-list > a {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 11px; background: none;
+  color: var(--text); font-weight: 600; font-size: 0.92rem; text-align: left; text-decoration: none; cursor: pointer;
+}
+.menu-list > button:active, .menu-list > a:active { background: var(--accent-soft); }
+@media (hover: hover) { .menu-list > button:hover, .menu-list > a:hover { background: var(--accent-soft); } }
+.menu-list > .danger { color: var(--danger); }
+.card:has(.menu[open]) { z-index: 6; }
+
+.plan-summary { margin: 2px 0 12px; font-size: 0.85rem; color: var(--muted); }
+.plan-summary .link-btn { font-size: inherit; font-weight: 650; }
+.plan-extra { display: grid; gap: 12px; }
+.plan-extra > .plan-summary { margin-bottom: 0; }
+
+/* Filtro por tipo plegado: la búsqueda basta casi siempre */
+.filter-more { margin: 0; padding: 0; border: 0; }
+.filter-more > summary { display: inline-flex; padding: 2px 4px; font-size: 0.8rem; }
+.filter-more[open] > summary { margin-bottom: 6px; }
+
+/* «Hoy» más bajito */
+.today { padding: 14px 16px; border-radius: 22px; }
+.today h2 { font-size: 1.3rem; }
+.today-tips { margin-top: 6px; }
+.today.is-before .today-sub { margin-top: 0; }
+
+/* En el móvil lo primero son los días; las ideas y el resumen quedan al final */
+@media (max-width: 999px) {
+  .plan-grid { display: flex; flex-direction: column; }
+  .plan-aside { display: contents; }
+  .plan-aside > .cola-band { order: 0; }
+  .plan-aside > .today { order: 1; }
+  .plan-main { order: 2; }
+  .plan-extra { order: 3; margin-top: 18px; }
+}
+
+/* Mapa: tres botones flotantes; las acciones menos frecuentes viven en el panel */
+.panel-acts { display: grid; gap: 4px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.panel-act {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--surface-2);
+  color: var(--text); font-weight: 650; font-size: 0.9rem; text-align: left; cursor: pointer;
+}
+.panel-act:active { background: var(--accent-soft); }
+.panel-act.is-on { background: var(--accent); color: var(--accent-ink); }
+.panel-act .ico { color: var(--accent); }
+.panel-act.is-on .ico { color: inherit; }
+.menu-list { scroll-margin-bottom: calc(var(--tabbar-h) + var(--safe-b) + 24px); }
+.plan-filters { gap: 2px; }
+.layers-panel { z-index: 20; max-height: calc(100dvh - var(--appbar-h) - var(--tabbar-h) - var(--safe-t) - var(--safe-b) - 150px); overflow-y: auto; overscroll-behavior: contain; }
+/* Cabecera de cada día: una sola línea de detalle, sin partirse en tres */
+.day-title { flex: 1; min-width: 0; }
+.day-title h2 { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-sub { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.day-sub > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.plan-extra { grid-template-columns: minmax(0, 1fr); }
+.plan-grid > *, .plan-aside > * { min-width: 0; }
+.day-title h2 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }

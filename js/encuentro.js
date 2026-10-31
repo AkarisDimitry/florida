@@ -341,7 +341,7 @@ const placeOf = (m) => m.place || m.title || "Punto de encuentro";
 export function encuentroChip() {
   if (!meetupsAvailable()) return "";
   const m = activeMeetup();
-  if (!m) return `<button type="button" class="chip-day meetup-chip" data-action="encuentro-open">📍 Punto de encuentro</button>`;
+  if (!m) return ""; // sin punto activo, la opción vive en el panel de capas (#meetup-row)
   const pending = !iAmCreator(m) && !myReply(m);
   return `<button type="button" class="chip-day meetup-chip is-live ${pending ? "needs" : ""}" data-action="encuentro-open"><span class="mc-t">📍 ${pending ? "¿Vienes? " : ""}Encuentro de ${esc(m.created_by_name)}</span></button>`;
 }

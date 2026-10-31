@@ -51,6 +51,7 @@
   <link rel="stylesheet" href="css/reacciones.css">
   <link rel="stylesheet" href="css/ia.css">
   <link rel="stylesheet" href="css/estado.css">
+  <link rel="stylesheet" href="css/entrenos.css">
   <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
@@ -81,13 +82,16 @@
     <div class="map-ui">
       <div id="map-chips" class="map-chips" role="tablist" aria-label="Días del viaje"></div>
       <div class="map-fabs">
-        <button type="button" id="fab-play" class="fab fab-accent" aria-label="Reproducir el viaje" title="Reproducir el viaje"></button>
         <button type="button" id="fab-fit" class="fab" aria-label="Ver todo el viaje" title="Ver todo el viaje"></button>
         <button type="button" id="fab-locate" class="fab" aria-label="Mi ubicación" title="Mi ubicación"></button>
-        <button type="button" id="fab-discover" class="fab" aria-label="Descubrir cerca" title="Descubrir cerca"></button>
         <button type="button" id="fab-layers" class="fab" aria-label="Capas del mapa" title="Capas del mapa" aria-expanded="false"></button>
       </div>
       <div id="layers-panel" class="layers-panel" hidden>
+        <div class="panel-acts">
+          <button type="button" id="fab-play" class="panel-act" aria-label="Reproducir el viaje"></button>
+          <button type="button" id="fab-discover" class="panel-act" aria-label="Descubrir cerca"></button>
+          <button type="button" id="meetup-row" class="panel-act" data-action="encuentro-open" hidden>📍 <span>Punto de encuentro</span></button>
+        </div>
         <p class="panel-title">Qué mostrar</p>
         <label class="switch"><input type="checkbox" data-layer="stops"><span>Lugares</span></label>
         <label class="switch"><input type="checkbox" data-layer="routes"><span>Rutas</span></label>
@@ -112,8 +116,7 @@
     <button type="button" class="tab" data-view="plan"></button>
     <button type="button" class="tab" data-view="photos"></button>
     <button type="button" class="tab" data-view="chat"></button>
-    <button type="button" class="tab" data-view="games"></button>
-    <button type="button" class="tab" data-view="album"></button>
+    <button type="button" class="tab" data-view="more"></button>
   </nav>
 
   <input type="file" id="photo-input" accept="image/*,.heic,.heif,.avif" multiple hidden>

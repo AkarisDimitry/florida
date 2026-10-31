@@ -22,7 +22,7 @@ import { mergeQueued, queuedTile, colaBand, isFresh } from "./cola.js";
 import { locateHintHtml } from "./ubicar.js";
 import { ratingBadgeHtml, topRatedHtml } from "./valoraciones.js";
 import { reactionBadgeHtml } from "./reacciones.js";
-import { iaDayButton, iaAssistantRow } from "./ia.js";
+import { iaAssistantRow, iaDayMenuItem } from "./ia.js";
 
 const { trip } = config;
 
@@ -85,6 +85,11 @@ const stat = (label, value, iconName, action = "") => {
 
 const starsHtml = (n) => `<span class="stars" title="${n} de 5" aria-label="${n} de 5 estrellas">${stars(n)}</span>`;
 
+// Menú «⋯» sin JavaScript propio: un <details> cuyo contenido son botones con data-action (app.js lo cierra al tocar fuera o una opción).
+const menu = (itemsHtml, label = "Más opciones") =>
+  `<details class="menu"><summary class="icon-btn sm" aria-label="${esc(label)}" title="${esc(label)}">${icon("more", 18)}</summary><div class="menu-list">${itemsHtml}</div></details>`;
+const menuItem = (iconName, text, attrs, cls = "") => `<button type="button" class="${cls}" ${attrs}>${icon(iconName, 17)}<span>${esc(text)}</span></button>`;
+
 function mapsSearchUrl(place) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
 }
@@ -146,15 +151,15 @@ export function renderToday() {
 
   if (phase === "before") {
     const diff = Math.round((utc(trip.start) - utc(today)) / 864e5);
-    const tips = packingTips(days.slice(0, 7).map((d) => state.weather.get(d)));
+    const tips = packingTips(days.slice(0, 7).map((d) => state.weather.get(d))).slice(0, 2);
     const sun = state.weather.get(trip.start);
-    return `<section class="today is-before">${weatherFx(sun)}
+    return `<section class="today is-before">
       <div class="today-top">
         <div><p class="eyebrow">Cuenta atrás</p><h2>${diff === 1 ? "Mañana empieza el viaje" : `Faltan ${diff} días`}</h2>
         <p class="today-sub">${esc([trip.destination, `${fmtDate.format(utc(trip.start))}`].filter(Boolean).join(" · "))}</p></div>
         ${weatherChip(trip.start)}
       </div>
-      ${tips.length ? `<p class="today-label">Para la maleta, según el tiempo típico de esas fechas${sun?.kind === "forecast" ? " (previsión)" : ""}</p><div class="today-tips">${tips.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
+      ${tips.length ? `<div class="today-tips">${tips.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
     </section>`;
   }
 
@@ -216,7 +221,7 @@ function card(a, comments, index) {
       : `<button class="chip is-link" data-action="split-activity" data-id="${esc(a.id)}">${icon("wallet", 14)} Repartir</button>`);
   }
   if (a.rating) chips.push(`<span class="chip">${starsHtml(a.rating)}</span>`);
-  if (a.created_by_name) chips.push(`<span class="chip muted">${esc(a.created_by_name)}</span>`);
+  if (a.created_by_name && a.created_by_name !== getName()) chips.push(`<span class="chip muted">${esc(a.created_by_name)}</span>`);
 
   // Fotos y notas de voz adjuntas a la actividad (las que llegaron dentro de un comentario se ven en su comentario).
   const inComment = (key, id) => state.comments.some((c) => c[key] === id);
@@ -237,10 +242,7 @@ function card(a, comments, index) {
     <div class="card-body">
       <div class="card-top">
         <h3>${esc(a.title)}</h3>
-        <div class="card-actions">
-          <button class="icon-btn sm" title="Editar" aria-label="Editar" data-action="edit" data-id="${esc(a.id)}">${icon("edit", 16)}</button>
-          <button class="icon-btn sm" title="Borrar" aria-label="Borrar" data-action="delete" data-id="${esc(a.id)}">${icon("trash", 16)}</button>
-        </div>
+        <div class="card-actions">${menu(menuItem("edit", "Editar", `data-action="edit" data-id="${esc(a.id)}"`) + menuItem("trash", "Borrar", `data-action="delete" data-id="${esc(a.id)}"`, "danger"), "Opciones del plan")}</div>
       </div>
       ${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}
       ${a.notes ? `<p class="card-notes">${esc(a.notes)}</p>` : ""}
@@ -265,53 +267,49 @@ function renderDays() {
   const routes = currentRoutes();
   const km = routes.reduce((sum, r) => sum + r.km, 0);
   const roadRoutes = routes.some((r) => r.road);
-  const spent = state.expenses.length
-    ? stat("Gastos repartidos", money.format(fromCents(totalCents())), "wallet", "go-expenses")
-    : stat("Costes anotados", money.format(totalCost()), "wallet", "go-expenses");
-  const stats = `<div class="stats">
-    ${stat("Días del viaje", allDays().length || "—", "calendar")}
-    ${stat("Actividades", state.activities.length, "route")}
-    ${spent}
-    ${stat(roadRoutes ? "Recorrido por carretera" : "Recorrido", km ? formatKm(km) : "—", "car", km ? "go-map" : "")}
-  </div>`;
+  const spentText = state.expenses.length ? money.format(fromCents(totalCents())) : totalCost() ? money.format(totalCost()) : "";
+  const summaryBits = [
+    `${allDays().length} ${allDays().length === 1 ? "día" : "días"}`,
+    `${state.activities.length} ${state.activities.length === 1 ? "plan" : "planes"}`,
+    spentText && `<button type="button" class="link-btn" data-action="go-expenses">${esc(spentText)}</button>`,
+    km ? `<button type="button" class="link-btn" data-action="go-map">${esc(formatKm(km))}${roadRoutes ? "" : " en línea recta"}</button>` : "",
+  ].filter(Boolean);
+  const stats = `<p class="plan-summary">${summaryBits.join(" · ")}</p>`;
 
   const days = allDays();
   if (!days.length) {
-    return `<div class="plan-grid"><aside class="plan-aside">${colaBand()}${renderToday()}${stats}</aside><div class="plan-main">${gate("Todavía no hay nada", "Añade la primera actividad del viaje.", `<button class="btn primary" data-action="add" data-day="${todayIso()}">${icon("plus", 18)} Añadir actividad</button>`)}</div></div>`;
+    return `<div class="plan-grid"><aside class="plan-aside">${colaBand()}${renderToday()}<div class="plan-extra">${stats}</div></aside><div class="plan-main">${gate("Todavía no hay nada", "Añade la primera actividad del viaje.", `<button class="btn primary" data-action="add" data-day="${todayIso()}">${icon("plus", 18)} Añadir actividad</button>`)}</div></div>`;
   }
 
   const commentsByActivity = groupBy(state.comments, (c) => c.activity_id);
   const activitiesByDay = groupBy([...state.activities].sort(byTime), (a) => a.day);
-  const routeByDay = new Map(routes.map((r) => [r.day, r]));
   let index = 0;
   const chips = [`<button class="chip-filter ${state.filter.cat ? "" : "is-on"}" data-action="filter-cat" data-cat="">Todo</button>`]
     .concat(Object.entries(CATEGORIES).map(([key, c]) => `<button class="chip-filter ${state.filter.cat === key ? "is-on" : ""}" data-action="filter-cat" data-cat="${key}">${c.emoji} ${c.label}</button>`))
     .join("");
   const filters = `<div class="plan-filters">
     <label class="search"><span class="search-ico">${icon("search", 16)}</span><input id="plan-search" data-keep="plan-search" type="search" placeholder="Buscar actividades, lugares, notas…" value="${esc(state.filter.q)}" autocomplete="off" enterkeyhint="search"></label>
-    <div class="filter-row">${chips}</div>
+    <details class="filter-more" ${state.filter.cat ? "open" : ""}><summary>Filtrar por tipo${state.filter.cat ? ` · ${esc(categoryOf(state.filter.cat).label)}` : ""}</summary><div class="filter-row">${chips}</div></details>
   </div>
   <p class="empty filter-empty" hidden>Ningún plan coincide con la búsqueda.</p>`;
 
   const sections = days.map((day, i) => {
     const items = activitiesByDay.get(day) ?? [];
-    const route = routeByDay.get(day);
-    const sub = [state.places[day], items.length ? `${items.length} ${items.length === 1 ? "plan" : "planes"}` : "Sin planes", route ? `${formatKm(route.km)}${route.road ? "" : " en línea recta"}` : ""].filter(Boolean).join(" · ");
+    const sub = [state.places[day], items.length ? `${items.length} ${items.length === 1 ? "plan" : "planes"}` : "Sin planes"].filter(Boolean).join(" · ");
     return `<section class="day" style="--c:${dayColor(i)}">
       <header class="day-head">
         <span class="day-dot"></span>
         <div class="day-title"><h2>${esc(capitalize(fmtDayLong.format(utc(day))))}</h2><p class="day-sub">${weatherChip(day)}<span>${esc(sub)}</span></p></div>
         <div class="day-tools">
-          ${iaDayButton(day)}
-          ${items.length ? `<button class="icon-btn sm" title="Compartir el plan del día" aria-label="Compartir el plan del día" data-action="share-day" data-day="${esc(day)}">${icon("share", 17)}</button>` : ""}
           ${items.some(hasCoords) ? `<button class="icon-btn sm" title="Ver el día en el mapa" aria-label="Ver el día en el mapa" data-action="day-on-map" data-day="${esc(day)}">${icon("map", 18)}</button>` : ""}
           <button class="icon-btn sm accent" title="Añadir actividad" aria-label="Añadir actividad" data-action="add" data-day="${esc(day)}">${icon("plus", 18)}</button>
+          ${items.length ? menu(menuItem("share", "Compartir el plan del día", `data-action="share-day" data-day="${esc(day)}"`) + iaDayMenuItem(day), "Más opciones del día") : ""}
         </div>
       </header>
       ${items.length ? items.map((a) => card(a, commentsByActivity.get(a.id) ?? [], index++)).join("") : `<p class="empty">Sin planes todavía.</p>`}
     </section>`;
   });
-  return `<div class="plan-grid"><aside class="plan-aside">${colaBand()}${renderToday()}${iaAssistantRow()}${renderIdeas()}${stats}</aside><div class="plan-main">${filters}${sections.join("")}</div></div>`;
+  return `<div class="plan-grid"><aside class="plan-aside">${colaBand()}${renderToday()}<div class="plan-extra">${stats}${iaAssistantRow()}${renderIdeas()}</div></aside><div class="plan-main">${filters}${sections.join("")}</div></div>`;
 }
 
 // ---------- fotos ----------

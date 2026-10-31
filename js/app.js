@@ -23,8 +23,10 @@ import { initAccess, openAccess, refreshAccess } from "./accessdialog.js";
 import { startPresence, stopPresence, refreshPeople } from "./presence.js";
 import { initPeople, refreshPeopleDialog } from "./people.js";
 import { initAvisos, syncAvisos, showAlert } from "./avisos.js";
-import { initEncuentro, syncEncuentro, encuentroActions } from "./encuentro.js";
+import { initEncuentro, syncEncuentro, encuentroActions, meetupsAvailable, activeMeetup } from "./encuentro.js";
 import { renderJuegos, gameActions, syncGames, gameEvent } from "./juegos/index.js";
+import { renderEntrenos, syncEntrenos, trainActions, trainEvent } from "./entrenos/index.js";
+import { renderMas } from "./mas.js";
 import { commentActions, submitComment, deleteComment, cancelRecordings, commentsOf, withReplies, attachmentsOf, removeAttachments } from "./comments.js";
 import { pickFiles } from "./media.js";
 import { ideasActions } from "./ideas.js";
@@ -183,6 +185,10 @@ let renderDeferred = false;
 let mapWasVisible = false;
 let mapFitted = false;
 
+// Las secciones de «Más» (entrenos, juegos, álbum) se ven con la pestaña «Más» marcada.
+const TAB_ORDER = ["map", "plan", "photos", "chat", "more"];
+const tabOf = (view) => ({ train: "more", games: "more", album: "more" })[view] ?? view;
+
 function render({ user = false } = {}) {
   renderHeader();
   const gated = gateHtml();
@@ -192,9 +198,9 @@ function render({ user = false } = {}) {
   if (renderedKey !== null && renderedKey !== viewKey) cancelRecordings(); // al cambiar de sección no se sigue grabando
   document.body.dataset.view = view;
   const tabbar = $("#tabbar");
-  tabbar.style.setProperty("--tab-i", Math.max(0, VIEWS.indexOf(state.view)));
+  tabbar.style.setProperty("--tab-i", Math.max(0, TAB_ORDER.indexOf(tabOf(state.view))));
   for (const tab of $$(".tab", tabbar)) {
-    if (tab.dataset.view === state.view) tab.setAttribute("aria-current", "page");
+    if (tab.dataset.view === tabOf(state.view)) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
 
@@ -237,7 +243,7 @@ function render({ user = false } = {}) {
     const keep = field?.dataset?.keep && main.contains(field) ? { id: field.dataset.keep, value: field.value, from: field.selectionStart, to: field.selectionEnd } : null;
     let html = gated;
     try {
-      html ||= { plan: renderPlan, photos: renderPhotos, games: renderJuegos, album: renderAlbum }[view]();
+      html ||= { plan: renderPlan, photos: renderPhotos, more: renderMas, train: renderEntrenos, games: renderJuegos, album: renderAlbum }[view]();
     } catch (err) {
       // Un dato raro no debe dejar la sección en blanco.
       console.error(err);
@@ -280,6 +286,7 @@ function render({ user = false } = {}) {
   refreshLightbox();
   refreshAccess();
   syncGames();
+  syncEntrenos(); // entrenamientos: carga, seguimiento en vivo e indicador mientras se graba
   syncChat(); // chat: carga y tiempo real cuando hay sesión de viajero
   syncReacciones(); // reacciones y estrellas: carga y tiempo real cuando hay sesión
   syncValoraciones();
@@ -411,7 +418,8 @@ function syncMapControls() {
   $("#live-switch").checked = state.sharing;
   for (const button of $$("[data-road]")) button.setAttribute("aria-pressed", String(button.dataset.road === String(state.roadMode)));
   const playing = ctx.map.isPlaying();
-  $("#fab-play").innerHTML = icon(playing ? "pause" : "play", 22);
+  $("#fab-play").innerHTML = `${icon(playing ? "pause" : "play", 20)}<span>${playing ? "Detener el viaje" : "Reproducir el viaje"}</span>`;
+  $("#meetup-row").hidden = !meetupsAvailable() || !!activeMeetup(); // con un encuentro activo ya sale como botón rojo arriba
   $("#fab-play").classList.toggle("is-on", playing);
   $("#fab-play").setAttribute("aria-label", playing ? "Detener la reproducción" : "Reproducir el viaje");
   $("#fab-locate").classList.toggle("is-on", ctx.map.isLocating());
@@ -574,6 +582,7 @@ const actions = {
   },
   "album-pdf": () => openPdfOptions(),
   "go-album": () => setView("album"),
+  "go-view": ({ view }) => setView(view),
   "locate-me": async () => {
     const pos = await currentPosition();
     state.me = { lat: pos.lat, lng: pos.lng };
@@ -647,7 +656,7 @@ const actions = {
 };
 
 let packBusy = false; // un segundo toque mientras se guarda no debe repetir los elementos
-Object.assign(actions, gameActions, commentActions, ideasActions, colaActions);
+Object.assign(actions, gameActions, trainActions, commentActions, ideasActions, colaActions);
 Object.assign(actions, encuentroActions, categoryActions, ubicarActions, reaccionesActions, valoracionesActions);
 
 async function addPackItems(texts, assigned_to = null) {
@@ -709,7 +718,7 @@ $(".map-ui").addEventListener("keydown", (event) => {
 main.addEventListener(
   "submit",
   guarded(async (event) => {
-    if (await gameEvent("onSubmit", event)) return;
+    if ((await gameEvent("onSubmit", event)) || (await trainEvent("onSubmit", event))) return;
     const loginForm = event.target.closest(".login-form");
     if (loginForm) {
       event.preventDefault();
@@ -772,10 +781,12 @@ main.addEventListener(
 // La persona elegida en "quién lo lleva" también se conserva si la página se repinta (p. ej. por un cambio ajeno).
 main.addEventListener("change", (event) => {
   gameEvent("onChange", event);
+  trainEvent("onChange", event);
   if (event.target.closest(".pack-form") && event.target.name === "assigned_to") state.drafts.packWho = event.target.value;
 });
 main.addEventListener("input", (event) => {
   gameEvent("onInput", event);
+  trainEvent("onInput", event);
   if (event.target.id === "plan-search") {
     state.filter.q = event.target.value;
     applyPlanFilter();
@@ -786,6 +797,16 @@ main.addEventListener("input", (event) => {
   const form = event.target.closest(".comment-form");
   if (form) state.drafts[form.dataset.key] = event.target.value;
 });
+// Menús «⋯» (views.js): se cierran al tocar fuera o una opción, y solo hay uno abierto a la vez.
+document.addEventListener("click", (event) => {
+  const inside = event.target.closest(".menu");
+  const onOption = inside && event.target.closest(".menu-list > *");
+  for (const m of document.querySelectorAll(".menu[open]")) if (m !== inside || onOption) m.open = false;
+});
+
+// Al abrir un menú se desplaza lo justo para que no quede tapado por la barra de pestañas.
+document.addEventListener("toggle", (event) => event.target.matches?.(".menu[open]") && event.target.querySelector(".menu-list")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), true);
+
 // "toggle" no burbujea, por eso se escucha en la fase de captura.
 main.addEventListener(
   "toggle",
@@ -799,10 +820,10 @@ main.addEventListener(
 );
 
 // pestañas
-const TABS = { map: ["map", "Mapa"], plan: ["calendar", "Itinerario", "Plan"], photos: ["camera", "Fotos"], chat: ["chat", "Chat"], games: ["gamepad", "Juegos"], album: ["book", "Álbum"] };
+const TABS = { map: ["map", "Mapa"], plan: ["calendar", "Itinerario", "Plan"], photos: ["camera", "Fotos"], chat: ["chat", "Chat"], more: ["grid", "Más"] };
 for (const tab of $$(".tab")) {
   const [ico, label, short] = TABS[tab.dataset.view];
-  // En pantallas estrechas (con seis pestañas) se usa el nombre corto: «Plan» en vez de «Itinerario».
+  // En pantallas estrechas (con cinco pestañas) se usa el nombre corto: «Plan» en vez de «Itinerario».
   tab.innerHTML = `${icon(ico, 22)}<span class="tab-label"><span class="full">${label}</span>${short ? `<span class="short">${short}</span>` : ""}</span>`;
   tab.addEventListener("click", () => setView(tab.dataset.view));
 }
@@ -813,7 +834,7 @@ $(".people-ico").innerHTML = icon("users", 17);
 $("#fab-fit").innerHTML = icon("fit", 22);
 $("#fab-locate").innerHTML = icon("locate", 22);
 $("#fab-layers").innerHTML = icon("layers", 22);
-$("#fab-discover").innerHTML = icon("compass", 22);
+$("#fab-discover").innerHTML = `${icon("compass", 20)}<span>Descubrir cerca</span>`;
 
 // controles del mapa
 // El visor de fotos tiene sus propios comentarios (con las mismas acciones, envío y borradores que los de la página).
@@ -867,6 +888,7 @@ $("#layers-panel").addEventListener("change", (event) => {
   pushMapData();
 });
 $("#layers-panel").addEventListener("click", (event) => {
+  if (event.target.closest(".panel-act")) $("#fab-layers").click(); // tras elegir una acción, el panel se cierra para ver el mapa
   const road = event.target.closest("[data-road]")?.dataset.road;
   if (road == null) return;
   state.roadMode = road === "true";
@@ -1144,7 +1166,7 @@ initAvisos();
 initEncuentro({ chips: () => state.view === "map" && ctx.map?.ready() && ($("#map-chips").innerHTML = renderChips()) });
 
 try {
-  ctx.actions = { openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson, alert: showAlert, ...iaApi, showCodeStep: (email) => { state.loginEmail = email; state.loginStep = "code"; render(); } };
+  ctx.actions = { go: setView, openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson, alert: showAlert, ...iaApi, showCodeStep: (email) => { state.loginEmail = email; state.loginStep = "code"; render(); } };
   ctx.store = await createStore(scheduleRefresh, schedulePeople);
   if (ctx.store.mode === "supabase") await initCola(); // fotos guardadas en el móvil esperando señal (cola.js)
   ctx.map = createMap({

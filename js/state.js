@@ -1,7 +1,7 @@
 // Estado compartido entre módulos. `ctx` guarda las piezas que se crean al arrancar (store, mapa)
 // y las acciones de app.js que otros módulos necesitan llamar sin importar app.js (evita ciclos).
-export const VIEWS = ["map", "plan", "photos", "chat", "games", "album"];
-const HASHES = { "#mapa": "map", "#plan": "plan", "#fotos": "photos", "#juegos": "games", "#chat": "chat", "#album": "album", "#comida": "plan", "#cuentas": "plan", "#gastos": "plan", "#maleta": "plan" };
+export const VIEWS = ["map", "plan", "photos", "chat", "more", "train", "games", "album"];
+const HASHES = { "#mapa": "map", "#plan": "plan", "#fotos": "photos", "#juegos": "games", "#mas": "more", "#entrenos": "train", "#chat": "chat", "#album": "album", "#comida": "plan", "#cuentas": "plan", "#gastos": "plan", "#maleta": "plan" };
 // El Itinerario tiene cuatro secciones: los días, dónde comimos, las cuentas (gastos y compras) y la lista de la maleta.
 export const PLAN_TABS = ["days", "food", "expenses", "packing"];
 const PLAN_HASHES = { "#comida": "food", "#cuentas": "expenses", "#gastos": "expenses", "#maleta": "packing" };

@@ -16,6 +16,7 @@ const SHELL_FILES = [
   "css/encuentro.css", "js/encuentro.js", // punto de encuentro
   "css/ia.css", "js/ia.js", "js/ia-contexto.js", "js/ia-dialogos.js", // ayudas de IA (✨)
   "css/avisos.css", "js/avisos.js", "js/avisos-push.js", "icons/badge.png", // avisos: alertas en pantalla, campana y notificaciones
+  "css/entrenos.css", "js/mas.js", "js/entrenos/index.js", "js/entrenos/datos.js", "js/entrenos/grabar.js", "js/entrenos/calculo.js", "js/entrenos/gpx.js", // entrenamientos y la pestaña «Más»
   "css/categorias.css", "js/categorias.js", "js/gastopresets.js", "js/gastoloc.js", "js/mapgastos.js", // categorías de gasto, atajos, ubicación del gasto y gastos en el mapa
 ];
 const CDN_HOSTS = ["cdn.jsdelivr.net"]; // librerías con versión fija: se pueden guardar para siempre

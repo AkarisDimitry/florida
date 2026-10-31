@@ -205,6 +205,8 @@ export function ensureConsent() {
 
 // «✨» pequeño en la cabecera de un día del Itinerario.
 export const iaDayButton = (day) => `<button type="button" class="icon-btn sm ia-icon" data-ia-only data-ia="summary" data-day="${esc(day)}" title="Resumen del día con IA" aria-label="Resumen del día con IA">✨</button>`;
+// Opción del menú «⋯» de cada día del Itinerario.
+export const iaDayMenuItem = (day) => `<button type="button" data-ia-only data-ia="summary" data-day="${esc(day)}"><span class="ico" aria-hidden="true">✨</span><span>Resumen del día con IA</span></button>`;
 // Botón con texto para el capítulo de un día del Álbum.
 export const iaDayTextButton = (day) => `<button type="button" class="btn small ia-btn" data-ia-only data-ia="summary" data-day="${esc(day)}">✨ Resumen del día con IA</button>`;
 // Fila del Itinerario para abrir el asistente.

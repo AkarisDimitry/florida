@@ -27,6 +27,7 @@ export const PARTS = [
   ["juego_bolsa", "Bolsa de valores", "market_quotes", null, "el juego de la bolsa con precios reales"],
   ["juego_bingo", "Bingo del viaje", "bingo_cells", null, "el juego del bingo"],
   ["dibujos", "Álbum de dibujos", "drawings", null, "el juego de dibujar y compartir dibujos"],
+  ["entrenos", "Entrenamientos", "workouts", null, "guardar entrenamientos, importar GPX y seguir en vivo"],
   ["ia", "Ayudas de IA", "ia_usage", null, "el asistente, los pies de foto y traducir (necesita además la clave de la IA: Ajustes → IA)"],
   ["fn_ia", "Función de la IA", null, null, "responder al asistente, los pies de foto y las traducciones", false, "ia?status=1", "Falta desplegar la función `ia`: Supabase → Edge Functions → Deploy a new function → Via Editor, nombre `ia`, con «Verify JWT» desactivado (el código se copia con el botón de abajo)", "supabase/functions/ia/index.ts"],
   ["encuentro", "Punto de encuentro", "meetups", null, "fijar un punto en el mapa para juntaros", true],
