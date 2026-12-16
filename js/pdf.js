@@ -1,5 +1,6 @@
 // Álbum del viaje en PDF (jsPDF, cargado solo al exportar). Texto vectorial (seleccionable), mapas e imágenes
 // incrustados, enlaces a los lugares y metadatos del documento. Todo se monta en el navegador y se descarga directo.
+import { photoBlob } from "./fotos-cache.js";
 import { state } from "./state.js";
 import { toast, hideToast, slug, download, hasCoords, money, formatKm, formatTemp, utc, sleep, safeFormat, $ } from "./util.js";
 import { settings } from "./settings.js";
@@ -56,8 +57,8 @@ async function loadJsPdf() {
 
 // ---------- imágenes ----------
 
-async function loadPhoto(url, maxSide, { bitmap = false, quality = 0.8 } = {}) {
-  const blob = await (await fetch(url)).blob();
+async function loadPhoto(image, maxSide, { bitmap = false, quality = 0.8 } = {}) {
+  const blob = typeof image === "string" ? await (await fetch(image)).blob() : await photoBlob(image);
   const source = await createImageBitmap(blob);
   const ratio = Math.min(1, maxSide / Math.max(source.width, source.height));
   const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(source.width * ratio), height: Math.round(source.height * ratio) });
@@ -1016,7 +1017,7 @@ export async function exportAlbumPdf({ share = false, onProgress = (text) => toa
   for (const [i, photo] of photos.entries()) {
     onProgress(`Preparando las fotos… ${i + 1} de ${photos.length}`);
     try {
-      images.set(photo.id, await loadPhoto(photo.full_url || photo.thumb_url, maxSide, { quality }));
+      images.set(photo.id, await loadPhoto(photo, maxSide, { quality }));
     } catch (err) {
       failed++;
       console.warn("Foto omitida en el PDF:", err.message || err);
@@ -1039,7 +1040,7 @@ export async function exportAlbumPdf({ share = false, onProgress = (text) => toa
   const coverImages = [];
   for (const photo of album.cover.slice(0, 5)) {
     try {
-      const { canvas } = await loadPhoto(photo.full_url || photo.thumb_url, 1100, { bitmap: true });
+      const { canvas } = await loadPhoto(photo, 1100, { bitmap: true });
       coverImages.push(canvas);
     } catch {
       /* se omite esa foto en el collage */

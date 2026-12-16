@@ -72,6 +72,11 @@ body.typing .chat-shell { padding-bottom: 0; }
 .chat-tool.is-alert { background: #dc2626; border-color: #dc2626; color: #fff; }
 .chat-tool[aria-expanded="true"] { box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.3); }
 .chat-form { display: flex; align-items: flex-end; gap: 8px; }
+.chat-form .chat-emoji-toggle { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; font-size: 1.65rem; color: var(--accent); }
+.chat-emoji-toggle[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.chat-emoji #chat-emoji-search { width: 100%; min-height: 42px; margin-bottom: 4px; padding: 8px 12px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; font: inherit; }
+.chat-emoji .emoji-panel { max-height: min(200px, 32dvh, calc(var(--chat-h, 100vh) / 3)); }
+.cbubble p.chat-emoji-message { font-size: 2rem; line-height: 1.35; }
 .chat-form textarea { flex: 1; min-width: 0; resize: none; max-height: 120px; min-height: 44px; padding: 11px 14px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 1rem; line-height: 1.3; }
 .chat-send { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; }
 .chat-send[disabled] { opacity: 0.5; }

@@ -230,6 +230,11 @@ async function supabaseStore(onChange, onPeople) {
   const store = {
     mode: "supabase",
     sb, // el cliente de Supabase, para los juegos (js/juegos/)
+    photoOrigin: config.supabase.url,
+    async photoLink(path) {
+      const urlOf = await signUrls([path]);
+      return urlOf(path);
+    },
     user: null,
     async signIn(email) {
       const emailRedirectTo = location.origin + location.pathname;
@@ -462,6 +467,10 @@ async function supabaseStore(onChange, onPeople) {
   sb.auth.onAuthStateChange((event, session) => {
     if (!session && event !== "SIGNED_OUT" && staleStart) return;
     if (session || event === "SIGNED_OUT") staleStart = false;
+    if (store.user?.id !== session?.user?.id) {
+      signed.photos.clear();
+      signed.audio.clear();
+    }
     store.user = session?.user ?? null;
     if (event === "SIGNED_IN" && session) navigator.storage?.persist?.().catch(() => {});
     onChange();

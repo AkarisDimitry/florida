@@ -2,6 +2,7 @@
 // foto en la galería y en el visor, y una tira con las mejor valoradas arriba de Fotos. Los datos viven aquí (tabla `photo_ratings` en
 // Supabase, o el navegador en el modo demo) y se actualizan en directo sin repintar la página. La puntuación de las fotos de la batalla
 // es aparte (js/juegos/batalla.js, función rate_battle_entry): este módulo exporta `starsHtml` para reutilizar las estrellas allí.
+import { photoAttrs } from "./fotos-cache.js";
 import { state, ctx } from "./state.js";
 import { esc, toast } from "./util.js";
 import { getName } from "./store.js";
@@ -166,7 +167,7 @@ function topInner() {
   return `<h3 class="top-title">⭐ Mejor valoradas</h3><div class="top-strip">${top
     .map(
       ({ p, avg, n }) => `<button type="button" class="top-photo" data-action="open-photo" data-id="${esc(p.id)}" aria-label="Foto de ${esc(p.created_by_name || "un viajero")}, ${fmt(avg)} de 5 con ${n} ${n === 1 ? "valoración" : "valoraciones"}">
-        <img src="${esc(p.thumb_url)}" alt="" loading="lazy" decoding="async"><span class="rate-badge">★ ${fmt(avg)}</span></button>`,
+        <img ${photoAttrs(p)} alt="" loading="lazy" decoding="async"><span class="rate-badge">★ ${fmt(avg)}</span></button>`,
     )
     .join("")}</div>`;
 }

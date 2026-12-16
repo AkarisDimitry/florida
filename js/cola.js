@@ -6,6 +6,7 @@
 //
 // Datos en IndexedDB `viaje-cola`: `fotos` (metadatos + miniatura), `blobs` (la foto grande) y `meta` (candado de respaldo).
 // Se guardan ArrayBuffer (no Blob) porque es lo que Safari maneja sin sorpresas.
+import { photoBlob } from "./fotos-cache.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
 import { esc, toast, schemaHint, hasCoords, fmtStamp, $ } from "./util.js";
@@ -775,17 +776,13 @@ export function settleGhosts() {
       announce();
       ctx.actions.render?.();
     };
-    if (!real?.thumb_url) {
+    if (!real?.thumb_path && !real?.thumb_url) {
       finish();
       continue;
     }
-    const img = new Image();
-    const timeout = setTimeout(finish, 4000);
-    img.onload = img.onerror = () => {
-      clearTimeout(timeout);
-      finish();
-    };
-    img.src = real.thumb_url;
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(resolve, 4000); });
+    Promise.race([photoBlob(real, "thumb"), timeout]).then(finish, finish).finally(() => clearTimeout(timer));
   }
 }
 

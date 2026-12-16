@@ -1,7 +1,7 @@
 // Service worker: permite instalar la web como app y abrir el itinerario sin conexión.
 // Los archivos propios se piden primero a la red (así las actualizaciones llegan enseguida) y, si no
 // hay cobertura, se sirven de la copia guardada. Supabase, mapas, rutas y búsquedas van siempre a la red.
-const VERSION = "v1";
+const VERSION = "v10";
 const SHELL = `viaje-shell-${VERSION}`;
 const CDN = `viaje-cdn-${VERSION}`;
 const SHARE = "viaje-compartido"; // fotos recibidas desde la galería del móvil, a la espera de subirse
@@ -12,6 +12,13 @@ const SHELL_FILES = [
   "css/juegos.css", "css/bateria.css", "css/ubicar.css", "css/chat.css", "js/chat.js", "js/chatswipe.js", "css/actualizar.css", "js/actualizar.js", "css/reacciones.css", "css/estado.css", "js/estado.js", "js/reacciones.js", "js/valoraciones.js", "js/emojis.js", "js/ubicar.js", "js/bateria.js", "js/recorrido.js", "js/maprecorrido.js", "css/juego-batalla.css", "css/juego-bolsa.css", "css/juego-bingo.css", "js/ideas.js", "js/media.js", "js/comments.js", "js/attach.js", "js/accessdialog.js", "js/people.js", "js/presence.js", "js/ledger.js", "js/extras.js", "js/expensedialog.js", "js/share.js", "js/discover.js",
   "js/app.js", "js/config.js", "js/dialogs.js", "js/export.js", "js/geo.js", "js/icons.js",
   "js/images.js", "js/map.js", "js/state.js", "js/store.js", "js/trip.js", "js/util.js", "js/views.js",
+  "js/fotos-cache.js",
+  "css/juego-turno.css", "js/juegos/turno.js", "js/juegos/turno-mundo.js", "js/juegos/turno-3d.js", "js/juegos/turno-partida.js", "js/juegos/turno-red.js",
+  "js/juegos/turno-arte.js", "js/juegos/turno-ciudad.js", "js/juegos/turno-miami-datos.js", "js/juegos/turno-reglas.js", "js/juegos/turno-estadisticas.js",
+  "js/juegos/turno-sonido.js", "js/juegos/turno-construccion.js", "js/juegos/turno-misiones.js", "js/juegos/turno-inventario.js",
+  "js/juegos/turno-mochila.js", "js/juegos/turno-trafico.js",
+  "js/juegos/turno-pisos.js", "js/juegos/turno-interiores.js", "js/juegos/turno-acciones.js", "js/juegos/turno-acciones-ui.js", "js/juegos/turno-pantalla.js",
+  "js/juegos/turno-calle.js", "js/juegos/turno-hordas.js", "js/juegos/turno-mejoras.js",
   "css/cola.css", "js/cola.js", "js/formatos.js", "js/fotoloc.js", // cola de fotos sin conexión, formatos de foto y ubicación de las fotos
   "css/encuentro.css", "js/encuentro.js", // punto de encuentro
   "css/ia.css", "js/ia.js", "js/ia-contexto.js", "js/ia-dialogos.js", // ayudas de IA (✨)
@@ -34,7 +41,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== SHELL && key !== CDN && key !== SHARE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => /^viaje-(shell|cdn)-/.test(key) && key !== SHELL && key !== CDN).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

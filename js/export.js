@@ -1,4 +1,5 @@
 // Extracción de datos: cada función genera un archivo y lo descarga en el dispositivo.
+import { photoBlob } from "./fotos-cache.js";
 import { config } from "./config.js";
 import { state } from "./state.js";
 import { esc, categoryOf, download, slug, toast, hasCoords } from "./util.js";
@@ -168,11 +169,10 @@ export async function exportPhotosZip() {
   const index = [["archivo", "latitud", "longitud", "fecha", "autor", "pie_de_foto"]];
   for (const [i, photo] of photos.entries()) {
     toast(`Preparando fotos… ${i + 1} de ${photos.length}`, 120_000);
-    const response = await fetch(photo.full_url);
-    if (!response.ok) throw new Error("No se pudo descargar una de las fotos.");
+    const blob = await photoBlob(photo);
     const when = photoTime(photo);
     const name = `${when.slice(0, 10)}_${when.slice(11, 16).replace(":", "")}_${slug(photo.created_by_name || "viajero")}_${photo.id.slice(0, 6)}.jpg`;
-    zip.file(name, await response.blob());
+    zip.file(name, blob);
     index.push([name, num(photo.lat), num(photo.lng), when, photo.created_by_name, photo.caption]);
   }
   zip.file("ubicaciones.csv", `﻿${index.map((r) => r.map(csvCell).join(";")).join("\r\n")}`);

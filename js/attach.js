@@ -1,5 +1,6 @@
 // Fotos y notas de voz de una actividad, dentro del formulario de «Nueva actividad» / «Editar actividad».
 // Lo que se elige se guarda en un borrador y se sube al pulsar «Guardar» (cuando ya existe el id de la actividad).
+import { photoAttrs } from "./fotos-cache.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
 import { $, esc, toast, schemaHint } from "./util.js";
@@ -41,7 +42,7 @@ export function renderActivityAttachments() {
   const mine = ctx.store?.user?.id;
   const { photos, audios } = existing();
   const have = [
-    ...photos.map((p) => `<span class="pv"><img src="${esc(p.thumb_url)}" alt="">${p.created_by === mine ? `<button type="button" class="mini-x" data-att="del-photo" data-id="${esc(p.id)}" aria-label="Borrar la foto">✕</button>` : ""}</span>`),
+    ...photos.map((p) => `<span class="pv"><img ${photoAttrs(p)} alt="">${p.created_by === mine ? `<button type="button" class="mini-x" data-att="del-photo" data-id="${esc(p.id)}" aria-label="Borrar la foto">✕</button>` : ""}</span>`),
     ...audios.map((a) => `<span class="pv pv-audio">${a.audio_url ? `<audio controls preload="none" src="${esc(a.audio_url)}"></audio>` : ""}<small>${esc(clock(a.seconds))}</small>${a.created_by === mine ? `<button type="button" class="mini-x" data-att="del-audio" data-id="${esc(a.id)}" aria-label="Borrar el audio">✕</button>` : ""}</span>`),
   ];
   const added = [

@@ -12,10 +12,11 @@ import { hueOf } from "./ledger.js";
 import { prepareImage } from "./images.js";
 import { pickFiles, canRecord, startRecording, cancelAllRecordings, clock } from "./media.js";
 import { showPhoto } from "./dialogs.js";
+import { photoAttrs } from "./fotos-cache.js";
 import { reactionBarHtml, handleReactionClick } from "./reacciones.js";
 import { iaTranslateHtml } from "./ia.js";
 import { initSwipeReply } from "./chatswipe.js";
-import { emojiPanelHtml, insertAtCursor, rememberEmoji } from "./emojis.js";
+import { emojiPanelHtml, insertAtCursor, rememberEmoji, shortEmojiMessage } from "./emojis.js";
 
 const PAGE = 200; // mensajes que se cargan de golpe (y cada vez que se piden «anteriores»)
 const SEEN_KEY = "viaje.chat.visto";
@@ -422,11 +423,10 @@ const avatar = (name) => `<span class="person-dot sm" style="--h:${hueOf(name)}"
 function attachmentHtml(m) {
   const photo = m.attached_photo && state.photos.find((p) => p.id === m.attached_photo);
   const audio = m.attached_audio && (state.audios ?? []).find((a) => a.id === m.attached_audio);
-  const photoUrl = photo?.thumb_url ?? m._photoUrl;
   let out = "";
   if (m.attached_photo) {
-    out += photoUrl
-      ? `<button type="button" class="chat-photo" data-chat="photo" data-id="${esc(m.attached_photo)}" aria-label="Ver la foto"><img src="${esc(photoUrl)}" alt="" loading="lazy" decoding="async"></button>`
+    out += photo || m._photoUrl
+      ? `<button type="button" class="chat-photo" data-chat="photo" data-id="${esc(m.attached_photo)}" aria-label="Ver la foto"><img ${photo ? photoAttrs(photo) : `src="${esc(m._photoUrl)}"`} alt="" loading="lazy" decoding="async"></button>`
       : `<span class="chat-wait">📷 Cargando la foto…</span>`;
   }
   if (m.attached_audio) {
@@ -446,7 +446,7 @@ function textHtml(m) {
       ${mine ? "" : `<strong class="cwho" style="--h:${hueOf(m.name)}">${esc(m.name)}</strong>`}
       ${quoteHtml(m)}
       ${attachmentHtml(m)}
-      ${m.body ? `<p>${linkify(esc(m.body))}</p>` : ""}
+      ${m.body ? `<p${shortEmojiMessage(m.body) ? ' class="chat-emoji-message"' : ""}>${linkify(esc(m.body))}</p>` : ""}
       ${m._pending || m._failed ? "" : iaTranslateHtml("chat", m.id, m.body)}
       ${m._pending || m._failed ? "" : reactionBarHtml("chat", m.id)}
       <span class="cmeta">${m._failed || m._pending ? "" : `<button type="button" class="link-btn chat-reply-btn" data-chat="reply" data-id="${esc(m.id)}" aria-label="Responder a este mensaje">Responder</button>`}${m._failed ? `<button type="button" class="link-btn" data-chat="retry" data-id="${esc(m.id)}">No se envió · Reintentar</button>` : m._pending ? "Enviando…" : esc(timeOf(m.created_at))}
@@ -604,15 +604,18 @@ function buildUi() {
       <div class="chat-replying" id="chat-replying" hidden></div>
       <div class="chat-previews" id="chat-previews" hidden></div>
       <div class="chat-rec" id="chat-rec" hidden></div>
-      <div class="chat-emoji" id="chat-emoji" hidden></div>
+      <div class="chat-emoji" id="chat-emoji" hidden>
+        <input type="search" id="chat-emoji-search" placeholder="Buscar emoji" aria-label="Buscar emoji" autocomplete="off">
+        <div id="chat-emoji-results"></div>
+      </div>
       <div class="chat-tools" id="chat-tools">
         <button type="button" class="chat-tool is-alert" data-chat="alert-open" aria-expanded="false"><span aria-hidden="true">🚨</span><span>Alerta</span></button>
         <button type="button" class="chat-tool" data-chat="camera">${icon("camera", 17)}<span>Foto</span></button>
         <button type="button" class="chat-tool" data-chat="gallery">${icon("images", 17)}<span>Galería</span></button>
         ${canRecord() ? `<button type="button" class="chat-tool" data-chat="mic"><span aria-hidden="true">🎤</span><span>Audio</span></button>` : ""}
-        <button type="button" class="chat-tool" data-chat="emoji" aria-expanded="false" aria-label="Emojis"><span aria-hidden="true">😀</span></button>
       </div>
       <form class="chat-form" id="chat-form" autocomplete="off">
+        <button type="button" class="chat-tool chat-emoji-toggle" data-chat="emoji" aria-expanded="false" aria-controls="chat-emoji" aria-label="Emojis"><span aria-hidden="true">☺</span></button>
         <textarea id="chat-input" rows="1" maxlength="1000" placeholder="Escribe un mensaje…" enterkeyhint="send" aria-label="Mensaje"></textarea>
         <button type="submit" class="chat-send" aria-label="Enviar el mensaje">${icon("send", 20)}</button>
       </form>
@@ -629,12 +632,22 @@ function buildUi() {
     if (event.target.id === "chat-form") send();
   });
   const input = el.querySelector("#chat-input");
+  q("#chat-emoji-search").addEventListener("input", (event) => {
+    q("#chat-emoji-results").innerHTML = emojiPanelHtml("", event.target.value);
+  });
+  el.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !q("#chat-emoji").hidden) {
+      event.preventDefault();
+      setEmojiPicker(false);
+      input.focus();
+    }
+  });
   input.addEventListener("input", autosize);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       send();
-    } else if (event.key === "Escape" && S.replyTo) {
+    } else if (event.key === "Escape" && S.replyTo && q("#chat-emoji").hidden) {
       event.preventDefault();
       clearReply();
     }
@@ -912,13 +925,22 @@ async function stopMic(cancel) {
 
 // ---------- eventos ----------
 
+function setEmojiPicker(open) {
+  q("#chat-emoji").hidden = !open;
+  q('[data-chat="emoji"]').setAttribute("aria-expanded", String(open));
+  if (open) {
+    q("#chat-emoji-search").value = "";
+    q("#chat-emoji-results").innerHTML = emojiPanelHtml();
+  }
+}
+
 async function onClick(event) {
   if (handleReactionClick(event)) return; // «me gusta» y reacciones de los mensajes
   const picked = event.target.closest("[data-emoji-pick]");
   if (picked && picked.closest("#chat-emoji")) {
     const input = q("#chat-input");
-    insertAtCursor(input, picked.dataset.emojiPick);
-    rememberEmoji(picked.dataset.emojiPick);
+    const before = input.value;
+    if (insertAtCursor(input, picked.dataset.emojiPick) !== before) rememberEmoji(picked.dataset.emojiPick);
     autosize();
     input.focus();
     return;
@@ -942,11 +964,9 @@ async function onClick(event) {
     case "mic":
       return startMic();
     case "emoji": {
-      const panel = q("#chat-emoji");
-      const open = panel.hidden;
-      panel.hidden = !open;
-      panel.innerHTML = open ? emojiPanelHtml() : "";
-      target.setAttribute("aria-expanded", String(open));
+      const open = q("#chat-emoji").hidden;
+      setEmojiPicker(open);
+      if (open && event.detail === 0) q("#chat-emoji-search").focus();
       return;
     }
     case "rec-stop":

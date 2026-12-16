@@ -7,6 +7,7 @@
 // Reglas: todo aparece SOLO si la función está desplegada con su clave (GET ?status=1) y la persona es viajera; los botones están siempre
 // en el HTML con `data-ia-only` y el CSS los esconde mientras la IA no esté disponible (así no hay que repintar nada cuando se sabe).
 // Nada de lo que se manda se guarda; la clave nunca llega al navegador. Sin Supabase (modo demo) no hay IA.
+import { photoBlob } from "./fotos-cache.js";
 import { config } from "./config.js";
 import { state, ctx } from "./state.js";
 import { esc, toast, hasCoords } from "./util.js";
@@ -291,7 +292,7 @@ async function suggestCaption(button) {
   box.dataset.photo = photo.id;
   box.innerHTML = `<span class="ia-tr-wait" role="status">✨ Pensando en pies de foto…</span>`;
   try {
-    const blob = await (await fetch(photo.thumb_url || photo.full_url)).blob();
+    const blob = await photoBlob(photo, "thumb");
     const image = await toIaImage(blob, { max: 400 });
     const out = await callIa("caption", { image, hint: captionHint(photo) });
     if (box.dataset.photo !== photo.id) return; // se cambió de foto mientras tanto

@@ -56,6 +56,7 @@ const S = {
   userId: null,
   available: false, // false si falta avisos.sql
   feed: [], // las últimas novedades (de la más nueva a la más vieja)
+  loaded: false,
   seen: new Set(), // ids ya recibidos (evita duplicados entre Realtime y el service worker)
   subscribed: false,
   serverKey: null, // la clave pública VAPID (null = la función aún no está lista)
@@ -64,11 +65,10 @@ const S = {
   busy: false,
   channel: null,
 };
-let lastSeen = Number(read(SEEN_KEY, 0)) || 0;
-if (!lastSeen) {
-  lastSeen = Date.now(); // primera vez en este dispositivo: lo anterior no cuenta como «sin leer»
-  persist(SEEN_KEY, lastSeen);
-}
+let lastSeen = 0;
+let readIds = new Set();
+const seenKey = () => `${SEEN_KEY}.${S.userId}`;
+const saveSeen = () => { if (S.userId) persist(seenKey(), { at: lastSeen, ids: [...readIds].slice(-100) }); };
 
 // ---------- elementos que crea el propio módulo ----------
 let bell, bellCount, stack, cta, panel, panelList, section;
@@ -78,7 +78,7 @@ function buildUi() {
   bell = Object.assign(document.createElement("button"), { type: "button", id: "bell-btn", className: "icon-btn bell-btn", hidden: true });
   bell.setAttribute("aria-label", "Novedades");
   bell.title = "Novedades";
-  bell.innerHTML = `${icon("bell", 21)}<span class="bell-count" id="bell-count" hidden>0</span>`;
+  bell.innerHTML = `${icon("bell", 21)}<span class="bell-label">Novedades</span><span class="bell-count" id="bell-count" hidden>0</span>`;
   bellCount = bell.querySelector(".bell-count");
   const people = $("#people-btn");
   people.parentElement.insertBefore(bell, people);
@@ -254,6 +254,7 @@ function isDuplicate(key, seconds) {
 // Las alertas «sticky» (kind «alerta»): ocupan todo el ancho, en rojo intenso y pulsando, no se ocultan solas, el sonido se repite unos 10 s
 // y la vibración es larga. No les afecta ni «Sonido en la app» ni el silencio: son para «ven aquí» o «necesito ayuda».
 const STICKY_VIBRATION = [500, 150, 500, 150, 500, 150, 900];
+const OPEN_LABEL = { foto: "Ver fotos", comentario: "Leer", plan: "Ver plan", gasto: "Ver cuentas", juego: "Ver juego", chat: "Abrir chat" };
 function startSticky(el) {
   let n = 0;
   const burst = () => {
@@ -296,14 +297,19 @@ export function showAlert({ title, body = "", urgent = false, url = null, kind =
       if (!a) return;
       a.onClick?.();
       if (a.url) goTo(a.url);
-      if (a.dismiss !== false) dismiss(el);
+      if (a.dismiss !== false) {
+        if (id) markRead(id);
+        dismiss(el);
+      }
     });
   } else {
-    el.innerHTML = `<button type="button" class="aviso-main" aria-label="${esc(`${text}. ${body}`.trim())}. Tocar para ver">${head}
-      <span class="aviso-go">${loud ? "¡Ver ya!" : "Ver"}</span></button>
+    const label = url ? loud ? "¡Ver ya!" : OPEN_LABEL[kind] || "Ver" : "Entendido";
+    el.innerHTML = `<button type="button" class="aviso-main" aria-label="${esc(`${text}. ${body} ${label}`.trim())}">${head}
+      <span class="aviso-go">${label}</span></button>
     <button type="button" class="aviso-x" aria-label="Cerrar el aviso">${icon("x", 18)}</button>`;
     el.querySelector(".aviso-main").addEventListener("click", () => {
       dismiss(el);
+      if (id) markRead(id);
       if (url) goTo(url);
     });
     el.querySelector(".aviso-x").addEventListener("click", () => dismiss(el));
@@ -317,8 +323,18 @@ export function showAlert({ title, body = "", urgent = false, url = null, kind =
   stack.dataset.shown = String(stack.children.length);
   stack.dataset.last = `${kind}|${sticky ? "sticky" : loud ? "urgent" : "normal"}|${text}`;
   raiseStack();
-  // Las normales se van solas a los 9 s; las urgentes y las «sticky» se quedan hasta que se toquen.
-  if (!loud) el._timer = setTimeout(() => dismiss(el), 9000);
+  // El aviso breve queda accesible luego en Novedades hasta que se lea.
+  if (!loud) {
+    const clock = () => {
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => dismiss(el), 14_000);
+    };
+    clock();
+    el.addEventListener("focusin", () => clearTimeout(el._timer));
+    el.addEventListener("focusout", clock);
+    el.addEventListener("pointerenter", () => clearTimeout(el._timer));
+    el.addEventListener("pointerleave", clock);
+  }
   if (sticky) startSticky(el);
   else {
     if (!silent && prefs.sound !== false) playChime(urgent);
@@ -360,7 +376,8 @@ function highlightActivity(id) {
 }
 
 // ---------- novedades (feed) ----------
-const unreadItems = () => S.feed.filter((i) => inFeed(i) && Date.parse(i.created_at) > lastSeen);
+const isUnread = (i) => Date.parse(i.created_at) > lastSeen && !readIds.has(i.id);
+const unreadItems = () => S.feed.filter((i) => inFeed(i) && isUnread(i));
 const unreadCount = () => unreadItems().length;
 
 function normalize(row) {
@@ -376,6 +393,25 @@ function renderBell() {
   bellCount.textContent = n > 99 ? "99+" : String(n);
   bell.setAttribute("aria-label", n ? `Novedades: ${n} sin leer` : "Novedades");
   bell.classList.toggle("has-unread", n > 0);
+  const perTab = new Map();
+  if (n) for (const item of unreadItems()) {
+    const view = viewOfHash(item.url?.split("?")[0]);
+    const tab = ["games", "album", "train"].includes(view) ? "more" : view;
+    if (tab && tab !== "chat") perTab.set(tab, (perTab.get(tab) ?? 0) + 1);
+  }
+  for (const tab of document.querySelectorAll('#tabbar .tab:not([data-view="chat"])')) {
+    const count = perTab.get(tab.dataset.view) || 0;
+    let badge = tab.querySelector(".aviso-tab-count");
+    if (count && !badge) {
+      badge = Object.assign(document.createElement("span"), { className: "tab-badge aviso-tab-count" });
+      tab.append(badge);
+    }
+    if (badge) {
+      badge.hidden = !count;
+      badge.textContent = count > 9 ? "9+" : String(count);
+      badge.setAttribute("aria-label", `${count} novedades sin leer`);
+    }
+  }
   setBadge(n);
   syncTitleBlink();
   if (panel?.open) renderPanel();
@@ -388,7 +424,7 @@ function renderPanel() {
     ? items
         .map((i, n) => {
           const [emoji, text] = splitTitle(i.title, i.kind);
-          const fresh = Date.parse(i.created_at) > lastSeen;
+          const fresh = isUnread(i);
           return `<li><button type="button" class="aviso-item${fresh ? " is-new" : ""}${i.urgent ? " is-urgent" : ""}" data-i="${n}">
             <span class="aviso-emoji" aria-hidden="true">${esc(emoji)}</span>
             <span class="aviso-text"><strong>${esc(text)}</strong>${i.body ? `<span>${esc(i.body)}</span>` : ""}<small>${esc(ago(Date.parse(i.created_at)))}${fresh ? " · nuevo" : ""}</small></span></button></li>`;
@@ -398,31 +434,43 @@ function renderPanel() {
   panelList._items = items;
 }
 
+function markRead(id) {
+  if (!S.feed.some((item) => item.id === id && isUnread(item))) return;
+  readIds.add(id);
+  saveSeen();
+  renderBell();
+}
+
 function markAllRead() {
-  lastSeen = Math.max(Date.now(), ...S.feed.map((i) => Date.parse(i.created_at) || 0));
-  persist(SEEN_KEY, lastSeen);
+  // Se usa la hora de los avisos cargados, incluso si el reloj del móvil está adelantado.
+  lastSeen = Math.max(lastSeen, ...S.feed.map((i) => Date.parse(i.created_at) || 0));
+  readIds.clear();
+  saveSeen();
   renderBell();
 }
 
 async function loadFeed() {
-  if (!sb()) return;
+  const user = S.userId;
+  if (!sb() || !user) return;
   const { data, error } = await sb().from("push_outbox").select("id,kind,title,body,url,urgent,tag,exclude_user,created_at").order("created_at", { ascending: false }).limit(50);
+  if (S.userId !== user || ctx.store?.user?.id !== user) return;
   if (error) {
     S.available = !push.missing(error); // solo «la tabla no existe» apaga los avisos; un fallo pasajero (red…) no
     return;
   }
   S.available = true;
+  const first = !S.loaded;
+  S.loaded = true;
   const fresh = [];
   for (const row of data ?? []) {
-    if (S.seen.has(row.id)) continue;
+    if (row.exclude_user === user || S.seen.has(row.id)) continue;
     S.seen.add(row.id);
     fresh.push(normalize(row));
   }
   if (fresh.length) {
-    const first = !S.feed.length;
     S.feed = [...fresh, ...S.feed].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 50);
     // Lo que ocurrió mientras la web estaba dormida y es muy reciente también se enseña; lo antiguo solo cuenta como «sin leer».
-    if (!first) for (const item of fresh.filter((i) => Date.now() - Date.parse(i.created_at) < 90_000).reverse()) announce(item);
+    if (!first) for (const item of fresh.filter((i) => isUnread(i) && Date.now() - Date.parse(i.created_at) < 90_000).reverse()) announce(item);
   }
   renderBell();
 }
@@ -444,7 +492,7 @@ function announce(item) {
 
 // Una novedad nueva, por Realtime (fila de push_outbox) o por el service worker (mensaje «push»).
 function receive(row) {
-  if (!row?.id || S.seen.has(row.id)) return;
+  if (!online() || S.userId !== ctx.store.user.id || !row?.id || row.exclude_user === S.userId || S.seen.has(row.id)) return;
   S.seen.add(row.id);
   const item = normalize(row);
   S.feed = [item, ...S.feed].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 50);
@@ -458,7 +506,9 @@ function startRealtime() {
   S.channel = sb()
     .channel("viaje-avisos")
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "push_outbox" }, (payload) => receive(payload.new))
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") loadFeed().catch(() => {});
+    });
 }
 function stopRealtime() {
   if (S.channel && sb()) sb().removeChannel(S.channel);
@@ -468,9 +518,10 @@ function stopRealtime() {
 // ---------- preferencias (la verdad está en la base de datos) ----------
 async function loadPrefs() {
   if (!sb()) return;
+  const user = S.userId;
   const { data, error } = await sb().from("push_prefs").select("kinds,sound,muted_until").maybeSingle();
-  if (error || !data) return; // sin fila = todo activado
-  prefs = { kinds: data.kinds || {}, sound: data.sound !== false, mutedUntil: data.muted_until ? Date.parse(data.muted_until) : 0 };
+  if (error || S.userId !== user || ctx.store?.user?.id !== user) return;
+  prefs = { kinds: data?.kinds || {}, sound: data?.sound !== false, mutedUntil: data?.muted_until ? Date.parse(data.muted_until) : 0 };
   savePrefsLocal();
 }
 async function savePrefs() {
@@ -783,14 +834,25 @@ function armFirstTap() {
 
 // ---------- puesta en marcha ----------
 async function start() {
-  S.userId = ctx.store.user.id;
+  const user = ctx.store.user.id;
+  S.userId = user;
+  const saved = read(seenKey(), null);
+  lastSeen = Number(saved?.at) || Date.now() - DAY;
+  readIds = new Set(Array.isArray(saved?.ids) ? saved.ids : []);
+  saveSeen();
+  const current = () => S.userId === user && ctx.store?.user?.id === user;
   await loadPrefs();
+  if (!current()) return;
   await loadFeed();
+  if (!current()) return;
   startRealtime();
   renderBell();
   // Avisos con la web cerrada: comprobar en silencio la suscripción del navegador.
-  S.serverKey = await push.fetchKey(sb(), { probe: false }).catch(() => null);
+  const key = await push.fetchKey(sb(), { probe: false }).catch(() => null);
+  if (!current()) return;
+  S.serverKey = key;
   const r = await push.sync(sb()).catch(() => ({ subscribed: false }));
+  if (!current()) return;
   S.subscribed = Boolean(r.subscribed);
   S.pushReason = r.reason && !r.subscribed ? r.reason : "";
   if (state.isAdmin) await runAdmin();
@@ -805,10 +867,21 @@ function stop() {
   S.userId = null;
   S.available = false;
   S.feed = [];
+  S.loaded = false;
   S.seen = new Set();
   S.subscribed = false;
   S.serverKey = null;
   S.admin = null;
+  lastSeen = 0;
+  readIds.clear();
+  for (const el of stack.children) {
+    clearInterval(el._ring);
+    clearTimeout(el._timer);
+  }
+  stack.replaceChildren();
+  stack.dataset.shown = "0";
+  raiseStack();
+  if (panel?.open) panel.close();
   setBadge(0);
   if (blinkTimer) syncTitleBlink();
   renderBell();
@@ -829,10 +902,14 @@ export function syncAvisos() {
     renderCta();
     return;
   }
+  if (S.userId) stop();
   if (starting) return;
   starting = start()
     .catch((err) => console.warn("Avisos:", err?.message || err))
-    .finally(() => (starting = null));
+    .finally(() => {
+      starting = null;
+      if (online() && S.userId !== ctx.store.user.id) syncAvisos();
+    });
 }
 
 export function initAvisos() {
@@ -852,6 +929,7 @@ export function initAvisos() {
   panelList.addEventListener("click", (event) => {
     const item = panelList._items?.[Number(event.target.closest("[data-i]")?.dataset.i)];
     if (!item) return;
+    markRead(item.id);
     panel.close();
     goTo(item.url);
   });

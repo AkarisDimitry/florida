@@ -1,4 +1,5 @@
 // Funciones que devuelven HTML (ya escapado) para cada vista. No tocan el mapa ni los diálogos.
+import { photoAttrs } from "./fotos-cache.js";
 import { config } from "./config.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
@@ -229,7 +230,7 @@ function card(a, comments, index) {
   const audios = state.audios.filter((x) => x.activity_id === a.id && !inComment("attached_audio", x.id));
   const media =
     photos.length || audios.length
-      ? `<div class="card-media">${photos.map((p) => `<button type="button" class="cm-photo" data-action="open-photo" data-id="${esc(p.id)}" aria-label="Ver la foto"><img src="${esc(p.thumb_url)}" alt="${esc(p.caption || "")}" loading="lazy" decoding="async"></button>`).join("")}
+      ? `<div class="card-media">${photos.map((p) => `<button type="button" class="cm-photo" data-action="open-photo" data-id="${esc(p.id)}" aria-label="Ver la foto"><img ${photoAttrs(p)} alt="${esc(p.caption || "")}" loading="lazy" decoding="async"></button>`).join("")}
         ${audios.map((x) => `<div class="cm-audio"><span aria-hidden="true">🎤</span>${x.audio_url ? `<audio controls preload="none" src="${esc(x.audio_url)}"></audio>` : "<small>Cargando el audio…</small>"}<small>${esc(x.created_by_name || "")} · ${esc(clock(x.seconds))}</small>${x.created_by === ctx.store?.user?.id ? `<button type="button" class="mini-x" data-action="del-audio" data-id="${esc(x.id)}" aria-label="Borrar el audio">✕</button>` : ""}</div>`).join("")}</div>`
       : "";
   const thread = commentsOf("activity", a.id);
@@ -347,7 +348,7 @@ export function renderPhotos() {
           (p, k) => p.queued
             ? queuedTile(p, { featured: k === 0 && g.items.length >= 4, delay: Math.min(n++, 24) })
             : `<button class="photo ${k === 0 && g.items.length >= 4 ? "is-featured" : ""}" style="--i:${Math.min(n++, 24)}" data-action="open-photo" data-id="${esc(p.id)}" aria-label="Abrir foto de ${esc(p.created_by_name || "un viajero")}">
-            <img ${isFresh(p.id) ? 'class="loaded" ' : ""}src="${esc(k === 0 && g.items.length >= 4 ? p.full_url || p.thumb_url : p.thumb_url)}" alt="${esc(p.caption || "")}" loading="lazy" decoding="async" onload="this.classList.add('loaded')">
+            <img ${isFresh(p.id) ? 'class="loaded" ' : ""}${photoAttrs(p, k === 0 && g.items.length >= 4 ? "full" : "thumb")} alt="${esc(p.caption || "")}" loading="lazy" decoding="async" onload="this.classList.add('loaded')">
             ${hasCoords(p) ? `<span class="geo-badge" title="Con ubicación">${icon("pin", 13)}</span>` : ""}
             ${ratingBadgeHtml(p.id)}
             ${reactionBadgeHtml("photo", p.id)}
@@ -399,7 +400,7 @@ export function renderFood() {
             ${located ? `<a class="chip is-link" href="${esc(directionsUrl(a.lat, a.lng))}" target="_blank" rel="noopener">${icon("navigate", 14)} Cómo llegar</a>` : ""}
           </div>
           ${a.notes ? `<p class="card-notes">${esc(a.notes)}</p>` : ""}
-          ${a.photos.length ? `<div class="food-photos">${a.photos.slice(0, 4).map((p) => `<button class="food-photo" data-action="open-photo" data-id="${esc(p.id)}" aria-label="Abrir foto"><img src="${esc(p.thumb_url)}" alt="" loading="lazy" decoding="async" onload="this.classList.add('loaded')"></button>`).join("")}${a.photos.length > 4 ? `<span class="food-more">+${a.photos.length - 4}</span>` : ""}</div>` : ""}
+          ${a.photos.length ? `<div class="food-photos">${a.photos.slice(0, 4).map((p) => `<button class="food-photo" data-action="open-photo" data-id="${esc(p.id)}" aria-label="Abrir foto"><img ${photoAttrs(p)} alt="" loading="lazy" decoding="async" onload="this.classList.add('loaded')"></button>`).join("")}${a.photos.length > 4 ? `<span class="food-more">+${a.photos.length - 4}</span>` : ""}</div>` : ""}
         </div>
       </article>`;
     })

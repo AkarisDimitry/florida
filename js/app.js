@@ -23,6 +23,7 @@ import { initAccess, openAccess, refreshAccess } from "./accessdialog.js";
 import { startPresence, stopPresence, refreshPeople } from "./presence.js";
 import { initPeople, refreshPeopleDialog } from "./people.js";
 import { initAvisos, syncAvisos, showAlert } from "./avisos.js";
+import { initPhotoCache, syncPhotoCache } from "./fotos-cache.js";
 import { initEncuentro, syncEncuentro, encuentroActions, meetupsAvailable, activeMeetup } from "./encuentro.js";
 import { renderJuegos, gameActions, syncGames, gameEvent } from "./juegos/index.js";
 import { renderEntrenos, syncEntrenos, trainActions, trainEvent } from "./entrenos/index.js";
@@ -54,41 +55,53 @@ const dayLabel = (day) => capitalize(fmtDayShort.format(utc(day)));
 
 // ---------- datos ----------
 
-function readSnapshot() {
+function readSnapshot(owner) {
   try {
-    return JSON.parse(localStorage.getItem(SNAPSHOT_KEY));
+    const saved = JSON.parse(localStorage.getItem(SNAPSHOT_KEY));
+    return saved?.owner === owner ? saved.data : null;
   } catch {
     return null;
   }
 }
 
-// Última copia buena de los datos, para poder consultar el itinerario sin cobertura (los enlaces de las
-// fotos caducan, así que no se guardan).
+// Última copia de los datos de esta cuenta. Las fotos vistas se guardan por ruta, sin sus enlaces.
 function saveSnapshot() {
   const photos = state.photos.map(({ full_url, thumb_url, ...meta }) => meta);
-  persist(SNAPSHOT_KEY, { activities: state.activities, comments: state.comments, photos, expenses: state.expenses, checklist: state.checklist, member: true }); // los audios no: sus enlaces caducan
+  persist(SNAPSHOT_KEY, { owner: ctx.store.user.id, data: { activities: state.activities, comments: state.comments, photos, expenses: state.expenses, checklist: state.checklist, member: true } });
 }
 
 const isNetworkError = (err) => err instanceof TypeError || /fetch|network|failed to/i.test(err?.message || "");
+let dataOwner;
 
 async function refresh() {
   const supabase = ctx.store.mode === "supabase";
+  const owner = ctx.store.user?.id;
+  if (supabase && dataOwner !== owner) {
+    dataOwner = owner;
+    Object.assign(state, { activities: [], comments: [], photos: [], audios: [], expenses: [], checklist: [], isAdmin: false, requests: [], myRequest: null, member: !owner, offline: false });
+    syncPhotoCache();
+  }
   try {
-    if (supabase && !ctx.store.user) {
+    if (supabase && !owner) {
       Object.assign(state, { activities: [], comments: [], photos: [], audios: [], expenses: [], checklist: [], isAdmin: false, requests: [], myRequest: null, member: true, offline: false });
       localStorage.removeItem(SNAPSHOT_KEY);
     } else {
-      Object.assign(state, await ctx.store.load(), { offline: false });
+      const data = await ctx.store.load();
+      if (ctx.store.user?.id !== owner) return;
+      Object.assign(state, data, { offline: false });
       if (supabase && state.member) saveSnapshot();
+      else if (supabase) localStorage.removeItem(SNAPSHOT_KEY);
     }
   } catch (err) {
-    const snapshot = supabase ? readSnapshot() : null;
+    if (ctx.store.user?.id !== owner) return;
+    const snapshot = supabase && owner ? readSnapshot(owner) : null;
     if (snapshot && isNetworkError(err)) Object.assign(state, snapshot, { offline: true });
     else {
       console.error(err);
       toast(err.message || "No se pudieron cargar los datos");
     }
   }
+  syncPhotoCache();
   colaSynced(); // fotos en cola: cambia los mosaicos locales por los reales y reanuda la subida
   render();
   refreshEnvironment();
@@ -1163,6 +1176,7 @@ initDiscover();
 initAccess();
 initPeople();
 initAvisos();
+initPhotoCache();
 initEncuentro({ chips: () => state.view === "map" && ctx.map?.ready() && ($("#map-chips").innerHTML = renderChips()) });
 
 try {

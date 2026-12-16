@@ -1,4 +1,5 @@
 // Diálogo para añadir, editar y borrar un gasto repartido.
+import { photoAttrs } from "./fotos-cache.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
 import { $, esc, guarded, toast, schemaHint, money, todayIso } from "./util.js";
@@ -112,7 +113,7 @@ function renderTicket() {
   if (box.hidden) return;
   const saved = editingId ? state.photos.filter((p) => p.expense_id === editingId) : [];
   box.innerHTML = `<legend>Foto del ticket o recibo (opcional)</legend>
-    ${saved.length || ticket ? `<div class="compose-previews">${saved.map((p) => `<span class="pv"><a href="${esc(p.full_url)}" target="_blank" rel="noopener" aria-label="Ver el ticket en grande"><img src="${esc(p.thumb_url)}" alt="Ticket"></a>${p.created_by === ctx.store?.user?.id || ctx.store?.mode === "demo" ? `<button type="button" class="mini-x" data-tk="del" data-id="${esc(p.id)}" aria-label="Borrar el ticket">✕</button>` : ""}</span>`).join("")}${ticket ? `<span class="pv is-new"><img src="${esc(ticket.url)}" alt="Ticket nuevo"><button type="button" class="mini-x" data-tk="clear" aria-label="Quitar la foto">✕</button></span>` : ""}</div>` : ""}
+    ${saved.length || ticket ? `<div class="compose-previews">${saved.map((p) => `<span class="pv"><a ${photoAttrs(p, "full", "href")} target="_blank" rel="noopener" aria-label="Ver el ticket en grande"><img ${photoAttrs(p)} alt="Ticket"></a>${p.created_by === ctx.store?.user?.id || ctx.store?.mode === "demo" ? `<button type="button" class="mini-x" data-tk="del" data-id="${esc(p.id)}" aria-label="Borrar el ticket">✕</button>` : ""}</span>`).join("")}${ticket ? `<span class="pv is-new"><img src="${esc(ticket.url)}" alt="Ticket nuevo"><button type="button" class="mini-x" data-tk="clear" aria-label="Quitar la foto">✕</button></span>` : ""}</div>` : ""}
     <div class="compose-bar"><button type="button" class="tool" data-tk="cam">${icon("camera", 17)}<span>Hacer foto</span></button><button type="button" class="tool" data-tk="gal">${icon("images", 17)}<span>Elegir foto</span></button></div>`;
 }
 

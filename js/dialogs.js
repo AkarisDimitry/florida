@@ -1,4 +1,5 @@
 // Diálogos: actividad (con búsqueda de lugar y ubicación), perfil, visor de fotos y panel de datos.
+import { bindPhoto } from "./fotos-cache.js";
 import { config } from "./config.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
@@ -260,7 +261,7 @@ export function showPhoto(id) {
   const located = hasCoords(photo);
 
   const img = $("#lightbox-img");
-  if (img.getAttribute("src") !== photo.full_url) img.src = photo.full_url;
+  bindPhoto(img, photo, "full");
   img.alt = `Foto de ${photo.created_by_name || "un viajero"}`;
 
   // taken_at es la hora de reloj de la cámara (se guarda como UTC sin convertir); created_at es un instante real.
@@ -282,7 +283,7 @@ export function showPhoto(id) {
   renderLightboxThread(photo.id);
   $("#lb-prev").disabled = i === 0;
   $("#lb-next").disabled = i === photos.length - 1;
-  $("#lb-open").href = photo.full_url;
+  bindPhoto($("#lb-open"), photo, "full");
   $("#lb-delete").hidden = !own;
   $("#lb-map").hidden = !located;
   $("#lb-here").hidden = !own || located;

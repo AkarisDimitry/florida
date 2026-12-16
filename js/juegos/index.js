@@ -7,27 +7,24 @@ import * as batalla from "./batalla.js";
 import * as bolsa from "./bolsa.js";
 import * as bingo from "./bingo.js";
 import * as dibujos from "./dibujos.js";
+import * as turno from "./turno.js";
 
-export const GAMES = [batalla, bolsa, bingo, dibujos];
+export const GAMES = [batalla, bolsa, bingo, dibujos, turno];
 const byId = (id) => GAMES.find((g) => g.meta.id === id);
 
 // Los juegos son compartidos entre viajeros, así que necesitan la base de datos (no el modo demo).
 export const gamesAvailable = () => ctx.store?.mode === "supabase" && Boolean(ctx.store.sb);
 
 export function renderJuegos() {
-  if (!gamesAvailable()) {
-    return `<div class="page-head"><div><h2>Juegos</h2><p class="page-sub">Para pasarlo bien durante el viaje</p></div></div>
-      <div class="gate"><div class="gate-art">${icon("gamepad", 34)}</div><h2>Los juegos necesitan la base de datos compartida</h2>
-      <p>Se juega entre todos los viajeros, así que hace falta conectar Supabase (ver docs/DESPLIEGUE.md).</p></div>`;
-  }
-  const game = state.game && byId(state.game);
+  const games = gamesAvailable() ? GAMES : GAMES.filter((g) => g.meta.solo);
+  const game = state.game && games.find((g) => g.meta.id === state.game);
   if (game) {
     const { id, title, emoji } = game.meta;
     return `<div class="game-head"><button type="button" class="btn small" data-action="close-game">${icon("chevronL", 16)} Juegos</button><h2><span aria-hidden="true">${emoji}</span> ${esc(title)}</h2></div>
       <div class="game game-${id}">${game.available() ? game.render() : missingTables(game)}</div>`;
   }
-  return `<div class="page-head"><div><h2>Juegos</h2><p class="page-sub">Retos y competiciones del viaje. Todo cuenta para el álbum final.</p></div></div>
-    <div class="game-grid">${GAMES.map((g) => {
+  return `<div class="page-head"><div><h2>Juegos</h2><p class="page-sub">Retos y competiciones del viaje</p></div></div>
+    <div class="game-grid">${games.map((g) => {
       const badge = g.badge?.() ?? "";
       return `<button type="button" class="game-card" data-action="open-game" data-game="${g.meta.id}">
         <span class="game-emoji" aria-hidden="true">${g.meta.emoji}</span>
@@ -56,8 +53,8 @@ export const gameActions = {
 let active = null;
 let hubPeeked = false;
 export function syncGames() {
-  const inGames = state.view === "games" && gamesAvailable();
-  const want = inGames ? state.game : null;
+  const inGames = state.view === "games" && (ctx.store?.mode === "demo" || (gamesAvailable() && ctx.store.user && state.member));
+  const want = inGames && (gamesAvailable() || byId(state.game)?.meta.solo) ? state.game : null;
   if (want !== active) {
     if (active) byId(active)?.leave?.();
     active = want;
@@ -65,7 +62,7 @@ export function syncGames() {
   }
   if (inGames && !state.game && !hubPeeked) {
     hubPeeked = true;
-    for (const g of GAMES) g.peek?.(); // consultas pequeñas para las etiquetas de la lista («Reto abierto»…)
+    if (gamesAvailable()) for (const g of GAMES) g.peek?.(); // etiquetas como «Reto abierto»
   }
   if (!inGames) hubPeeked = false;
 }

@@ -1,6 +1,7 @@
 // Comentarios con hilos: se comenta una actividad o una foto, se responde a un comentario y cada mensaje puede llevar
 // una foto (hecha con la cámara o de la galería) o una nota de voz. Devuelve HTML ya escapado; los eventos los gestiona
 // `commentActions` (se unen a las acciones de app.js) y `submitComment`.
+import { photoAttrs } from "./fotos-cache.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
 import { esc, toast, ago, schemaHint } from "./util.js";
@@ -25,7 +26,7 @@ const photoOf = (id) => state.photos.find((p) => p.id === id);
 function attachmentHtml(c) {
   const photo = c.attached_photo && photoOf(c.attached_photo);
   const audio = c.attached_audio && audioOf(c.attached_audio);
-  return `${photo ? `<button type="button" class="cm-photo" data-action="open-photo" data-id="${esc(photo.id)}" aria-label="Ver la foto"><img src="${esc(photo.thumb_url)}" alt="" loading="lazy" decoding="async"></button>` : ""}
+  return `${photo ? `<button type="button" class="cm-photo" data-action="open-photo" data-id="${esc(photo.id)}" aria-label="Ver la foto"><img ${photoAttrs(photo)} alt="" loading="lazy" decoding="async"></button>` : ""}
     ${audio ? `<div class="cm-audio"><span aria-hidden="true">🎤</span>${audio.audio_url ? `<audio controls preload="none" src="${esc(audio.audio_url)}"></audio>` : `<small>Cargando el audio…</small>`}<small>${esc(clock(audio.seconds))}</small></div>` : ""}`;
 }
 

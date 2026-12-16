@@ -1,5 +1,6 @@
 // Controlador del mapa (MapLibre GL, cargado por <script> desde index.html).
 // app.js le pasa los datos con update(); este módulo no conoce el estado de la app.
+import { bindPhoto } from "./fotos-cache.js";
 import { config } from "./config.js";
 import { reducedMotion, sleep, categoryOf } from "./util.js";
 import { distanceKm, geolocationMessage } from "./geo.js";
@@ -327,7 +328,7 @@ export function createMap({ container, onStop, onPhoto, onLongPress }) {
         el.type = "button";
         el.className = "photo-pin";
         el.innerHTML = `<span class="photo-pin-body"><img alt="" decoding="async"><span class="photo-count" hidden></span></span>`;
-        if (rep.thumb_url) el.querySelector("img").src = rep.thumb_url;
+        if (rep.thumb_url || rep.thumb_path) bindPhoto(el.querySelector("img"), rep);
         el.setAttribute("aria-label", "Ver foto");
         el.addEventListener("click", (event) => {
           event.stopPropagation();

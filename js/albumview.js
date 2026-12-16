@@ -1,4 +1,5 @@
 // Vista "Álbum" de la página: se genera sola a partir de lo que hay en el viaje. Devuelve HTML ya escapado.
+import { photoAttrs } from "./fotos-cache.js";
 import { icon } from "./icons.js";
 import { esc, hasCoords, utc, money, formatKm, fmtDate, fmtStamp, stars, safeFormat } from "./util.js";
 import { buildAlbum } from "./album.js";
@@ -30,7 +31,7 @@ function photoStrip(photos, className = "") {
   return `<div class="album-photos ${className}">${photos
     .map(
       (p) => `<button type="button" class="album-photo" data-action="open-photo" data-id="${esc(p.id)}" aria-label="Abrir foto de ${esc(p.created_by_name || "un viajero")}">
-        <img src="${esc(p.thumb_url)}" alt="${esc(p.caption || "")}" loading="lazy" decoding="async" onload="this.classList.add('loaded')">
+        <img ${photoAttrs(p)} alt="${esc(p.caption || "")}" loading="lazy" decoding="async" onload="this.classList.add('loaded')">
         <span class="album-photo-cap">${p.caption ? esc(p.caption) : `${esc(p.created_by_name || "")}${p.created_by_name ? " · " : ""}${esc(photoTime(p))}${hasCoords(p) ? ` ${icon("pin", 11)}` : ""}`}</span>
       </button>`,
     )
@@ -41,7 +42,7 @@ function hero(album) {
   const { trip, cover, stats } = album;
   const dates = trip.start && trip.end ? `${fmtDate.format(utc(trip.start))} – ${fmtDate.format(utc(trip.end))}` : "";
   const collage = cover.length
-    ? `<div class="album-collage n${Math.min(cover.length, 5)}">${cover.map((p, i) => `<img src="${esc(i === 0 ? p.full_url || p.thumb_url : p.thumb_url)}" alt="" decoding="async">`).join("")}</div>`
+    ? `<div class="album-collage n${Math.min(cover.length, 5)}">${cover.map((p, i) => `<img ${photoAttrs(p, i === 0 ? "full" : "thumb")} alt="" decoding="async">`).join("")}</div>`
     : "";
   const chips = [
     plural(stats.days, "día", "días"),
