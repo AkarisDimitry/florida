@@ -3,13 +3,15 @@
 import { state, ctx } from "../state.js";
 import { icon } from "../icons.js";
 import { esc } from "../util.js";
+import { SOCIAL_GAMES, socialAvailable } from "../chat-social.js";
 import * as batalla from "./batalla.js";
 import * as bolsa from "./bolsa.js";
 import * as bingo from "./bingo.js";
 import * as dibujos from "./dibujos.js";
 import * as turno from "./turno.js";
+import * as orbital from "./orbital.js";
 
-export const GAMES = [batalla, bolsa, bingo, dibujos, turno];
+export const GAMES = [batalla, bolsa, bingo, dibujos, turno, orbital];
 const byId = (id) => GAMES.find((g) => g.meta.id === id);
 
 // Los juegos son compartidos entre viajeros, así que necesitan la base de datos (no el modo demo).
@@ -19,14 +21,16 @@ export function renderJuegos() {
   const games = gamesAvailable() ? GAMES : GAMES.filter((g) => g.meta.solo);
   const game = state.game && games.find((g) => g.meta.id === state.game);
   if (game) {
-    const { id, title, emoji } = game.meta;
-    return `<div class="game-head"><button type="button" class="btn small" data-action="close-game">${icon("chevronL", 16)} Juegos</button><h2><span aria-hidden="true">${emoji}</span> ${esc(title)}</h2></div>
-      <div class="game game-${id}">${game.available() ? game.render() : missingTables(game)}</div>`;
+    const { id, title, emoji, lang } = game.meta;
+    const language = lang ? ` lang="${esc(lang)}"` : "";
+    return `<div class="game-head"${language}><button type="button" class="btn small" data-action="close-game">${icon("chevronL", 16)} ${lang === "en" ? "Games" : "Juegos"}</button><h2><span aria-hidden="true">${emoji}</span> ${esc(title)}</h2>
+      ${Object.hasOwn(SOCIAL_GAMES, id) && socialAvailable() ? `<button type="button" class="btn small" data-action="invite-game" data-game="${id}">Invitar por chat</button>` : ""}</div>
+      <div class="game game-${id}"${language}>${game.available() ? game.render() : missingTables(game)}</div>`;
   }
   return `<div class="page-head"><div><h2>Juegos</h2><p class="page-sub">Retos y competiciones del viaje</p></div></div>
     <div class="game-grid">${games.map((g) => {
       const badge = g.badge?.() ?? "";
-      return `<button type="button" class="game-card" data-action="open-game" data-game="${g.meta.id}">
+      return `<button type="button" class="game-card" data-action="open-game" data-game="${g.meta.id}"${g.meta.lang ? ` lang="${esc(g.meta.lang)}"` : ""}>
         <span class="game-emoji" aria-hidden="true">${g.meta.emoji}</span>
         <span class="game-text"><strong>${esc(g.meta.title)}</strong><small>${esc(g.meta.blurb)}</small>${badge ? `<span class="game-badge">${esc(badge)}</span>` : ""}</span>
       </button>`;

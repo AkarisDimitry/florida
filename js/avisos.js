@@ -344,7 +344,7 @@ export function showAlert({ title, body = "", urgent = false, url = null, kind =
 }
 
 // ---------- ir al sitio del aviso ----------
-// url: «#fotos», «#mapa», «#cuentas», «#juegos», «#plan?a=<id de actividad>», «#acceso» (administradores).
+// La consulta «a» enlaza a un plan y «m» enlaza a un mensaje del chat.
 export function goTo(url) {
   if (!url || typeof url !== "string") return;
   const [base, query] = url.split("?");
@@ -357,6 +357,8 @@ export function goTo(url) {
   if (!view) return;
   const tab = planTabOfHash(base);
   if (state.view !== view || (view === "plan" && state.planTab !== tab)) location.hash = base;
+  const message = view === "chat" && new URLSearchParams(query || "").get("m");
+  if (message) ctx.actions.openChatMessage(message);
   const activity = new URLSearchParams(query || "").get("a");
   if (activity) highlightActivity(activity);
 }
@@ -959,10 +961,10 @@ export function initAvisos() {
     else if (m?.type === "navigate") goTo(m.url);
     else if (m?.type === "resubscribed" && online()) push.sync(sb()).then((r) => ((S.subscribed = Boolean(r.subscribed)), renderSettings())).catch(() => {});
   });
-  // Un enlace con «?a=<actividad>» (se abre al tocar una notificación con la web cerrada).
-  if (/^#plan\?a=/.test(location.hash)) {
+  // Un enlace directo de una notificación que abrió la web.
+  if (/^#(?:plan\?a=|chat\?m=)/.test(location.hash)) {
     const hash = location.hash;
-    history.replaceState(null, "", `${location.pathname}${location.search}#plan`);
+    history.replaceState(null, "", `${location.pathname}${location.search}${hash.split("?")[0]}`);
     setTimeout(() => goTo(hash), 800);
   }
   renderSettings();

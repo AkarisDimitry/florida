@@ -17,6 +17,7 @@ import { reactionBarHtml, handleReactionClick } from "./reacciones.js";
 import { iaTranslateHtml } from "./ia.js";
 import { initSwipeReply } from "./chatswipe.js";
 import { emojiPanelHtml, insertAtCursor, rememberEmoji, shortEmojiMessage } from "./emojis.js";
+import { isSocial, openSocial, socialAction, socialHtml } from "./chat-social.js";
 
 const PAGE = 200; // mensajes que se cargan de golpe (y cada vez que se piden «anteriores»)
 const SEEN_KEY = "viaje.chat.visto";
@@ -56,6 +57,8 @@ const S = {
   alertBusy: false,
   refreshing: null,
 };
+let pendingFocus = null;
+const socialBusy = new Set();
 
 const read = (key) => {
   try {
@@ -186,6 +189,7 @@ async function load() {
     S.loading = false;
     paint();
     paintBadge();
+    if (pendingFocus) openChatMessage(pendingFocus);
   }
 }
 
@@ -204,6 +208,21 @@ async function catchUp() {
       const before = [...S.acks.values()].reduce((n, l) => n + l.length, 0);
       mergeAcks(await fetchAcks(open));
       if ([...S.acks.values()].reduce((n, l) => n + l.length, 0) !== before) paintAlerts();
+      if (S.visible) {
+        const user = me();
+        const ids = S.messages.filter(isSocial).map((m) => m.id);
+        for (let offset = 0; offset < ids.length; offset += 60) {
+          const batch = ids.slice(offset, offset + 60);
+          const latest = await sb().from("chat_messages").select("*").in("id", batch);
+          if (!S.started || user !== me()) return;
+          if (latest.error) throw latest.error;
+          const rows = new Map((latest.data ?? []).map((m) => [m.id, m]));
+          for (const id of batch) {
+            if (rows.has(id)) updateSocial(rows.get(id));
+            else onDeleted(id);
+          }
+        }
+      }
     } catch (err) {
       console.warn("Chat:", err.message || err);
     } finally {
@@ -219,6 +238,7 @@ function subscribe() {
     S.channel = sb()
       .channel("viaje-chat")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_messages" }, (e) => onMessage(e.new))
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chat_messages" }, (e) => updateSocial(e.new))
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "chat_messages" }, (e) => onDeleted(e.old?.id))
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_acks" }, (e) => onAck(e.new))
       .subscribe();
@@ -272,6 +292,53 @@ function onAck(a) {
   if (!a?.message_id) return;
   mergeAcks([a]);
   paintAlerts(a.message_id);
+}
+
+function updateSocial(row) {
+  if (!row || !isSocial(row)) return;
+  const have = S.messages.find((m) => m.id === row.id);
+  if (!have || (have.social?.revision ?? -1) >= row.social.revision) return;
+  Object.assign(have, normalize(row));
+  const node = q(`[data-mid="${CSS.escape(row.id)}"]`);
+  if (!node) return;
+  const focus = node.contains(document.activeElement) ? document.activeElement.dataset : null;
+  node.outerHTML = messageHtml(have);
+  if (focus) {
+    const card = q(`[data-mid="${CSS.escape(row.id)}"]`);
+    const button = [...card.querySelectorAll("[data-chat]")].find((b) => b.dataset.chat === focus.chat && b.dataset.choice === focus.choice);
+    (button || card).focus({ preventScroll: true });
+  }
+}
+
+export function postChatSocial(row) {
+  if (!row || !isSocial(row)) return;
+  onMessage(row);
+  if (S.visible) openChatMessage(row.id);
+  else toast("Invitación publicada en el chat.");
+}
+
+export async function openChatMessage(id) {
+  if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id || "")) return;
+  pendingFocus = id;
+  if (!S.started || S.loading || !S.visible) return;
+  pendingFocus = null;
+  if (!S.messages.some((m) => m.id === id)) {
+    const user = me();
+    try {
+      const { data, error } = await sb().from("chat_messages").select("*").eq("id", id).maybeSingle();
+      if (!S.started || user !== me()) return;
+      if (error) throw error;
+      if (!data) return toast("Este mensaje ya no está disponible.");
+      insertMessage(data);
+      paint();
+    } catch {
+      return toast("No se pudo abrir ese mensaje.");
+    }
+  }
+  requestAnimationFrame(() => {
+    gotoMessage(id);
+    q(`[data-mid="${CSS.escape(id)}"].chat-social`)?.focus({ preventScroll: true });
+  });
 }
 
 // ---------- alertas recibidas ----------
@@ -473,7 +540,7 @@ function alertHtml(m) {
   </div>`;
 }
 
-const messageHtml = (m) => (m.kind === "alerta" ? alertHtml(m) : textHtml(m));
+const messageHtml = (m) => isSocial(m) ? socialHtml(m, timeOf(m.created_at)) : m.kind === "alerta" ? alertHtml(m) : textHtml(m);
 
 function listHtml() {
   if (!S.messages.length) return `<div class="chat-empty"><span aria-hidden="true">👋</span><strong>Todavía no hay mensajes</strong><p>Escribe para saludar a la familia. Con el botón rojo «Alerta» puedes avisar a todos de golpe.</p></div>`;
@@ -610,6 +677,8 @@ function buildUi() {
       </div>
       <div class="chat-tools" id="chat-tools">
         <button type="button" class="chat-tool is-alert" data-chat="alert-open" aria-expanded="false"><span aria-hidden="true">🚨</span><span>Alerta</span></button>
+        <button type="button" class="chat-tool" data-chat="invite"><span aria-hidden="true">📅</span><span>Invitar</span></button>
+        <button type="button" class="chat-tool" data-chat="poll"><span aria-hidden="true">📊</span><span>Encuesta</span></button>
         <button type="button" class="chat-tool" data-chat="camera">${icon("camera", 17)}<span>Foto</span></button>
         <button type="button" class="chat-tool" data-chat="gallery">${icon("images", 17)}<span>Galería</span></button>
         ${canRecord() ? `<button type="button" class="chat-tool" data-chat="mic"><span aria-hidden="true">🎤</span><span>Audio</span></button>` : ""}
@@ -949,6 +1018,27 @@ async function onClick(event) {
   if (!target) return;
   const { chat, id, text } = { ...target.dataset };
   switch (chat) {
+    case "invite":
+      return openSocial();
+    case "poll":
+      return openSocial({ kind: "encuesta" });
+    case "social-answer":
+    case "social-close":
+    case "social-link": {
+      const message = S.messages.find((m) => m.id === id);
+      if (!message || !isSocial(message) || socialBusy.has(id)) return;
+      socialBusy.add(id);
+      target.setAttribute("aria-busy", "true");
+      try {
+        updateSocial(await socialAction(chat, message, target.dataset.choice));
+      } catch (err) {
+        toast(err.message || "No se pudo guardar tu respuesta.");
+      } finally {
+        socialBusy.delete(id);
+        target.removeAttribute("aria-busy");
+      }
+      return;
+    }
     case "camera":
       return choosePhoto(true);
     case "gallery":
@@ -1068,6 +1158,7 @@ export function syncChat() {
     unsubscribe();
     S.messages = [];
     S.acks.clear();
+    pendingFocus = null;
     paintBadge();
   }
   paintBadge();
@@ -1086,6 +1177,7 @@ export function enterChat() {
     fitViewport();
     toBottom();
   });
+  if (pendingFocus) openChatMessage(pendingFocus);
   if (S.started) catchUp();
 }
 

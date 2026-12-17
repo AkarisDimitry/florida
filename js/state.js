@@ -9,8 +9,8 @@ export const hashOf = (view, planTab = "days") => {
   if (view === "plan") return { food: "#comida", expenses: "#cuentas", packing: "#maleta" }[planTab] ?? "#plan";
   return Object.keys(HASHES).find((h) => HASHES[h] === view && !PLAN_HASHES[h]);
 };
-export const viewOfHash = (hash) => HASHES[hash];
-export const planTabOfHash = (hash) => PLAN_HASHES[hash] ?? "days";
+export const viewOfHash = (hash) => HASHES[hash.split("?")[0]];
+export const planTabOfHash = (hash) => PLAN_HASHES[hash.split("?")[0]] ?? "days";
 
 export const read = (key, fallback) => {
   try {
@@ -44,8 +44,8 @@ export const state = {
   access: false, // false si en Supabase falta ejecutar acceso.sql
   offline: false,
 
-  view: HASHES[location.hash] ?? "map",
-  planTab: PLAN_HASHES[location.hash] ?? "days", // sección del Itinerario
+  view: viewOfHash(location.hash) ?? "map",
+  planTab: planTabOfHash(location.hash), // sección del Itinerario
   day: null, // día elegido en el mapa (AAAA-MM-DD); null = todo el viaje
   layers: { stops: true, routes: true, photos: true, friends: true, expenses: true, tracks: true, ...read("viaje.capas", {}) },
   roadMode: read("viaje.rutaCarretera", true), // true = ruta por carretera, false = línea recta

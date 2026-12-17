@@ -22,7 +22,7 @@ import { initDiscover, openDiscover } from "./discover.js";
 import { initAccess, openAccess, refreshAccess } from "./accessdialog.js";
 import { startPresence, stopPresence, refreshPeople } from "./presence.js";
 import { initPeople, refreshPeopleDialog } from "./people.js";
-import { initAvisos, syncAvisos, showAlert } from "./avisos.js";
+import { initAvisos, syncAvisos, showAlert, goTo } from "./avisos.js";
 import { initPhotoCache, syncPhotoCache } from "./fotos-cache.js";
 import { initEncuentro, syncEncuentro, encuentroActions, meetupsAvailable, activeMeetup } from "./encuentro.js";
 import { renderJuegos, gameActions, syncGames, gameEvent } from "./juegos/index.js";
@@ -35,7 +35,8 @@ import { categoryActions } from "./categorias.js";
 import { mapExpenses } from "./mapgastos.js";
 import { currentTracks } from "./maprecorrido.js";
 import { ubicarActions } from "./ubicar.js";
-import { initChat, syncChat, enterChat, leaveChat } from "./chat.js";
+import { initChat, syncChat, enterChat, leaveChat, openChatMessage, postChatSocial } from "./chat.js";
+import { openSocial, SOCIAL_GAMES } from "./chat-social.js";
 import { initUpdates } from "./actualizar.js";
 import { reaccionesActions, syncReacciones } from "./reacciones.js";
 import { syncEstado } from "./estado.js";
@@ -503,6 +504,22 @@ function setView(view, planTab = "days") {
   render();
 }
 
+async function openChatPlan(id) {
+  if (!state.activities.some((a) => a.id === id)) await refresh();
+  if (!state.activities.some((a) => a.id === id)) return toast("Ese plan ya no está en el itinerario.");
+  state.filter = { q: "", cat: "" };
+  if (state.view === "plan" && state.planTab === "days") render();
+  goTo(`#plan?a=${id}`);
+}
+
+async function openChatGame(game, room) {
+  if (!Object.hasOwn(SOCIAL_GAMES, game)) return;
+  state.game = game;
+  if (state.view === "games") render();
+  else setView("games");
+  if (game === "turno" && room) await gameActions["turno-join-room"]({ code: room });
+}
+
 // Lleva a la persona al mapa para que toque un punto; vuelve a la vista de origen al terminar.
 async function pickOnMap(text) {
   const previous = state.view;
@@ -584,6 +601,8 @@ const actions = {
     if (files.length) await uploadFiles(files);
   },
   "show-on-map": ({ id }) => focusStopOnMap(id),
+  "invite-plan": ({ id }) => openSocial({ activity: id }),
+  "invite-game": ({ game, room }) => openSocial({ game, room }),
   "day-on-map": ({ day }) => {
     setView("map");
     selectDay(day);
@@ -1166,7 +1185,9 @@ document.addEventListener("visibilitychange", () => {
 });
 // Enlaces como «…/#fotos» (accesos directos de la app instalada, marcadores) cambian de vista.
 window.addEventListener("hashchange", () => {
-  const view = viewOfHash(location.hash);
+  const hash = location.hash;
+  const view = viewOfHash(hash);
+  if (ctx.store && /^#(?:chat\?m=|plan\?a=)/.test(hash)) return goTo(hash);
   if (view && ctx.store) setView(view, planTabOfHash(location.hash));
 });
 darkQuery.addEventListener("change", () => ctx.map?.setTheme(theme()));
@@ -1180,7 +1201,9 @@ initPhotoCache();
 initEncuentro({ chips: () => state.view === "map" && ctx.map?.ready() && ($("#map-chips").innerHTML = renderChips()) });
 
 try {
-  ctx.actions = { go: setView, openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson, alert: showAlert, ...iaApi, showCodeStep: (email) => { state.loginEmail = email; state.loginStep = "code"; render(); } };
+  ctx.actions = { go: setView, openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson,
+    alert: showAlert, openChatMessage, postChatSocial, openChatPlan, openChatGame, ...iaApi,
+    showCodeStep: (email) => { state.loginEmail = email; state.loginStep = "code"; render(); } };
   ctx.store = await createStore(scheduleRefresh, schedulePeople);
   if (ctx.store.mode === "supabase") await initCola(); // fotos guardadas en el móvil esperando señal (cola.js)
   ctx.map = createMap({

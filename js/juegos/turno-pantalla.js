@@ -1,4 +1,6 @@
-export function connectFullscreen(dialog, button, scene, signal) {
+export function connectFullscreen(dialog, button, scene, signal, labels = {
+  enter: "Pantalla completa", exit: "Salir de pantalla completa",
+}) {
   const root = document.documentElement;
   let active = false;
   let native = false;
@@ -6,7 +8,7 @@ export function connectFullscreen(dialog, button, scene, signal) {
 
   function paint() {
     dialog.classList.toggle("is-immersive", active);
-    const label = active ? "Salir de pantalla completa" : "Pantalla completa";
+    const label = active ? labels.exit : labels.enter;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", String(active));
     button.title = label + " · P";
@@ -55,5 +57,5 @@ export function connectFullscreen(dialog, button, scene, signal) {
     toggle();
   }, { signal });
   paint();
-  return { close, get fallback() { return active && !native; } };
+  return { close, toggle, get fallback() { return active && !native; } };
 }

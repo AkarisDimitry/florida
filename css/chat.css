@@ -144,3 +144,49 @@ body.typing .chat-shell { padding-bottom: 0; }
 :root[data-theme="dark"] .chip-btn.is-on { background: #dc2626; color: #fff; }
 :root[data-theme="dark"] .chat-alert input { background: #111827; color: #f3f4f6; border-color: #7f1d1d; }
 :root[data-theme="dark"] .cwho, :root[data-theme="dark"] .cquote strong, :root[data-theme="dark"] .chat-replying-txt strong { color: hsl(var(--h) 70% 72%); }
+
+/* Encuestas e invitaciones encajan en la conversación y quedan diferenciadas de las alertas. */
+.chat-social {
+  width: min(100%, 460px); align-self: stretch; display: grid; gap: 10px;
+  padding: 12px; border: 1px solid var(--line); border-inline-start: 4px solid var(--accent);
+  border-radius: 14px; background: var(--surface); color: var(--text); overflow-wrap: anywhere;
+}
+.chat-social.invite { border-inline-start-color: #458783; }
+.chat-social header, .chat-social footer, .chat-social-options { display: grid; gap: 5px; }
+.chat-social header small, .chat-social footer, .chat-social-option small { color: var(--muted); font-size: .77rem; }
+.chat-social header strong { font-size: 1.08rem; line-height: 1.25; }
+.chat-social header p { font-size: .82rem; }
+.chat-social-option {
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  background: linear-gradient(to right, var(--accent-soft) var(--vote), var(--surface-2) var(--vote));
+}
+.chat-social-option > :is(button, div) {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; min-height: 44px; padding: 8px 10px; text-align: start; border: 0;
+  font: inherit; color: inherit; background: transparent;
+}
+.chat-social-option button { cursor: pointer; }
+.chat-social-option button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 750; }
+.chat-social-option b { flex: none; font-variant-numeric: tabular-nums; font-size: .77rem; }
+.chat-social-option small { display: block; padding: 0 10px 6px; }
+.chat-social-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.chat-social-actions button { min-height: 40px; }
+.chat-social-dialog { width: min(490px, calc(100vw - 18px)); padding: 16px; }
+.chat-social-dialog form { display: grid; gap: 12px; }
+.chat-social-dialog :is(header, footer) { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.chat-social-dialog footer { justify-content: end; flex-wrap: wrap; }
+.chat-social-dialog h2 { font-size: 1.15rem; }
+.chat-social-dialog fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
+.chat-social-dialog fieldset:not([hidden]) { display: grid; gap: 7px; }
+.chat-social-dialog legend { font-weight: 700; margin-bottom: 4px; }
+.chat-social-dialog label { display: grid; gap: 4px; font-size: .85rem; }
+.chat-social-dialog :is(input, select):not([type="checkbox"]) { min-width: 0; width: 100%; min-height: 44px; }
+.chat-social-dialog [data-options] { display: grid; gap: 7px; }
+.chat-social-dialog [data-people] { max-height: min(34dvh, 246px); overflow: auto; }
+.chat-social-dialog [data-people] label {
+  display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 4px 7px;
+  border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.chat-social-dialog [data-people] input { width: 19px; height: 19px; accent-color: var(--accent); }
+.chat-social-dialog .social-target { background: var(--surface-2); padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; }
+.social-error { color: var(--text); border-inline-start: 3px solid #d45654; padding-inline-start: 8px; font-size: .84rem; }

@@ -79,6 +79,7 @@ function lobby(room) {
     </div>
     <ul>${players.map((p) => `<li><strong>${esc(p.name)}</strong><span>${GEAR[p.gear].label}${p.user_id === room.host_id ? " · anfitrión" : ""}</span></li>`).join("")}</ul>
     <div class="turno-lobby-actions">
+      ${host && !room.started_at ? `<button type="button" class="btn" data-action="invite-game" data-game="turno" data-room="${esc(room.code)}">Invitar a esta sala</button>` : ""}
       ${host ? `<button type="button" class="btn primary" data-action="turno-start" ${S.busy || room.started_at || players.length < 2 ? "disabled" : ""}>${room.started_at ? "Partida en curso" : `Iniciar · ${room.duration} min`}</button>`
         : "<p>Esperando al anfitrión…</p>"}
       <button type="button" class="btn" data-action="turno-leave" ${S.busy ? "disabled" : ""}>Salir de la sala</button>

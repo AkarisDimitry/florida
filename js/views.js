@@ -10,6 +10,7 @@ import {
 import { allDays, byTime, locatedStops, stopsOfDay, totalCost, photosNewestFirst, tripPhotos, currentRoutes, friendsNow } from "./trip.js";
 import { directionsUrl, distanceKm } from "./geo.js";
 import { getName } from "./store.js";
+import { socialAvailable } from "./chat-social.js";
 import { describeWeather, packingTips, WEATHER_KIND } from "./weather.js";
 import { buildAlbum, photoDay } from "./album.js";
 import { planNav, renderExpenses, renderPacking } from "./extras.js";
@@ -243,7 +244,10 @@ function card(a, comments, index) {
     <div class="card-body">
       <div class="card-top">
         <h3>${esc(a.title)}</h3>
-        <div class="card-actions">${menu(menuItem("edit", "Editar", `data-action="edit" data-id="${esc(a.id)}"`) + menuItem("trash", "Borrar", `data-action="delete" data-id="${esc(a.id)}"`, "danger"), "Opciones del plan")}</div>
+        <div class="card-actions">${menu(
+          (socialAvailable() ? menuItem("users", "Invitar por chat", `data-action="invite-plan" data-id="${esc(a.id)}"`) : "")
+          + menuItem("edit", "Editar", `data-action="edit" data-id="${esc(a.id)}"`)
+          + menuItem("trash", "Borrar", `data-action="delete" data-id="${esc(a.id)}"`, "danger"), "Opciones del plan")}</div>
       </div>
       ${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}
       ${a.notes ? `<p class="card-notes">${esc(a.notes)}</p>` : ""}

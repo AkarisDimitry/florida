@@ -18,6 +18,7 @@ export const PARTS = [
   ["bateria", "Batería de la familia", "presence", "battery", "ver la batería de cada móvil"],
   ["chat", "Chat y alertas", "chat_messages", null, "el chat y el botón de alerta"],
   ["chat_respuestas", "Responder citando en el chat", "chat_messages", "reply_to", "arrastrar un mensaje para responderlo"],
+  ["chat_social", "Invitaciones y encuestas", "chat_messages", "social", "invitar a viajeros y votar desde el chat"],
   ["reacciones", "Reacciones y emojis", "reactions", null, "♡ y emojis en comentarios, fotos y chat"],
   ["valoraciones", "Estrellas en las fotos", "photo_ratings", null, "puntuar fotos (también en la batalla)"],
   ["avisos", "Avisos en el móvil", "push_outbox", null, "notificaciones y campana de novedades"],
