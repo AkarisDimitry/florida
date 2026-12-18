@@ -9,9 +9,9 @@ import * as bolsa from "./bolsa.js";
 import * as bingo from "./bingo.js";
 import * as dibujos from "./dibujos.js";
 import * as turno from "./turno.js";
-import * as orbital from "./orbital.js";
+import * as mesa from "./mesa.js";
 
-export const GAMES = [batalla, bolsa, bingo, dibujos, turno, orbital];
+export const GAMES = [batalla, bolsa, bingo, dibujos, turno, mesa];
 const byId = (id) => GAMES.find((g) => g.meta.id === id);
 
 // Los juegos son compartidos entre viajeros, así que necesitan la base de datos (no el modo demo).

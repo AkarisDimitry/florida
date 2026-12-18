@@ -1,7 +1,7 @@
 // Service worker: permite instalar la web como app y abrir el itinerario sin conexión.
 // Los archivos propios se piden primero a la red (así las actualizaciones llegan enseguida) y, si no
 // hay cobertura, se sirven de la copia guardada. Supabase, mapas, rutas y búsquedas van siempre a la red.
-const VERSION = "v13";
+const VERSION = "v14";
 const SHELL = `viaje-shell-${VERSION}`;
 const CDN = `viaje-cdn-${VERSION}`;
 const SHARE = "viaje-compartido"; // fotos recibidas desde la galería del móvil, a la espera de subirse
@@ -19,11 +19,8 @@ const SHELL_FILES = [
   "js/juegos/turno-mochila.js", "js/juegos/turno-trafico.js",
   "js/juegos/turno-pisos.js", "js/juegos/turno-interiores.js", "js/juegos/turno-acciones.js", "js/juegos/turno-acciones-ui.js", "js/juegos/turno-pantalla.js",
   "js/juegos/turno-calle.js", "js/juegos/turno-hordas.js", "js/juegos/turno-mejoras.js",
-  "css/juego-orbital.css", "img/orbital-portada.jpg", "js/juegos/orbital.js", "js/juegos/orbital-reglas.js", "js/juegos/orbital-mapa.js",
-  "js/juegos/orbital-mundo.js", "js/juegos/orbital-ia.js", "js/juegos/orbital-partida.js", "js/juegos/orbital-colonia.js",
-  "js/juegos/orbital-interfaz.js", "img/orbital-miniaturas.jpg",
-  "js/juegos/orbital-arte.js", "js/juegos/orbital-guia.js", "js/juegos/orbital-tutorial.js",
-  "img/orbital-estructuras.webp", "img/orbital-terreno.webp", "img/orbital-naves.webp",
+  "css/juego-mesa.css", "js/juegos/mesa.js", "js/juegos/mesa-red.js", "js/juegos/mesa-ia.js", "js/juegos/mesa-ajedrez.js",
+  "js/juegos/mesa-damas.js", "js/juegos/mesa-reversi.js", "js/juegos/mesa-cuatro.js", "js/juegos/mesa-backgammon.js", // juegos de mesa
   "js/chat-social.js",
   "css/cola.css", "js/cola.js", "js/formatos.js", "js/fotoloc.js", // cola de fotos sin conexión, formatos de foto y ubicación de las fotos
   "css/encuentro.css", "js/encuentro.js", // punto de encuentro
