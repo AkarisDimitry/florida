@@ -1,7 +1,7 @@
 // Service worker: permite instalar la web como app y abrir el itinerario sin conexión.
 // Los archivos propios se piden primero a la red (así las actualizaciones llegan enseguida) y, si no
 // hay cobertura, se sirven de la copia guardada. Supabase, mapas, rutas y búsquedas van siempre a la red.
-const VERSION = "v15";
+const VERSION = "v22";
 const SHELL = `viaje-shell-${VERSION}`;
 const CDN = `viaje-cdn-${VERSION}`;
 const SHARE = "viaje-compartido"; // fotos recibidas desde la galería del móvil, a la espera de subirse
@@ -22,7 +22,8 @@ const SHELL_FILES = [
   "css/juego-mesa.css", "js/juegos/mesa.js", "js/juegos/mesa-red.js", "js/juegos/mesa-ia.js", "js/juegos/mesa-ajedrez.js",
   "js/juegos/mesa-damas.js", "js/juegos/mesa-reversi.js", "js/juegos/mesa-cuatro.js", "js/juegos/mesa-backgammon.js", // juegos de mesa
   "css/juego-imperio.css", "js/juegos/imperio.js", "js/juegos/imperio-red.js", "js/juegos/imperio-datos.js", "js/juegos/imperio-mundo.js",
-  "js/juegos/imperio-ia.js", "js/juegos/imperio-worker.js", "js/juegos/imperio-vista.js", "js/juegos/imperio-partida.js", "js/juegos/imperio-motor.wasm", // Imperio
+  "js/juegos/imperio-ia.js", "js/juegos/imperio-worker.js", "js/juegos/imperio-vista.js", "js/juegos/imperio-partida.js", "js/juegos/imperio-ordenes.js",
+  "js/juegos/imperio-motor.wasm", "js/juegos/imperio-macro.js", "js/juegos/imperio-plan.js", "js/juegos/imperio-mar.js", "js/juegos/imperio-estrategia.js", "js/juegos/imperio-autoplay.js", "js/juegos/imperio-hex.js", "js/juegos/imperio-mapas.js", "img/imperio-sprites-v6.webp", "img/imperio-terreno.webp", "img/imperio-cards-v4.webp", // Imperio
   "js/chat-social.js",
   "css/cola.css", "js/cola.js", "js/formatos.js", "js/fotoloc.js", // cola de fotos sin conexión, formatos de foto y ubicación de las fotos
   "css/encuentro.css", "js/encuentro.js", // punto de encuentro

@@ -6,9 +6,30 @@ const MATCH = "id,host_id,code,status,size,map_type,pop_limit,time_limit,speed,s
 const SEATS = "seat,kind,user_id,name,civ,team,level";
 export const missingTable = (error) => ["42P01", "PGRST205", "PGRST202", "42883"].includes(error?.code);
 
+// The installed RPCs use Spanish error messages. Localize them for the game
+// while preserving the database error code used to detect optional migrations.
+const ERROR_MESSAGES = {
+  "Elige una civilización.": "Choose a civilization.",
+  "En línea hacen falta al menos dos viajeros (contra la máquina sola se juega sin conexión).": "Online matches require at least two human players. Play against AI offline.",
+  "Esa partida ya empezó o no existe.": "That match has started or no longer exists.",
+  "Ese puesto es de la máquina.": "That seat belongs to the AI.",
+  "Ese puesto no existe.": "That seat does not exist.",
+  "Ese puesto ya está ocupado.": "That seat is already taken.",
+  "Faltan los puestos.": "Player seats are missing.",
+  "Hace falta al menos dos equipos.": "At least two teams are required.",
+  "No juegas en esa partida.": "You are not in that match.",
+  "Quedan puestos libres: espera a que se sienten o dáselos a la máquina.": "Fill every open seat with a player or AI.",
+  "Solo el anfitrión cambia una partida que no ha empezado.": "Only the host can edit a match that has not started.",
+  "Solo el anfitrión puede empezar la partida.": "Only the host can start the match.",
+  "Solo los viajeros pueden crear partidas.": "Only members can create matches.",
+  "Solo los viajeros pueden jugar.": "Only members can play.",
+  "Solo los viajeros pueden unirse.": "Only members can join.",
+  "Tipo de puesto no válido.": "Invalid seat type.",
+  "Una partida es de 2 a 8 jugadores.": "Matches support 2–8 players.",
+};
 async function take(query) {
   const { data, error } = await query;
-  if (error) throw error;
+  if (error) throw { ...error, message: ERROR_MESSAGES[error.message] || error.message };
   return data;
 }
 const one = (data) => (Array.isArray(data) ? data[0] : data);
@@ -19,6 +40,12 @@ export async function listMatches(sb) {
   const rows = await take(sb.from("imperio_matches").select(`${MATCH},imperio_seats(${SEATS})`)
     .gt("updated_at", since).order("updated_at", { ascending: false }).limit(30));
   return rows.map(sortSeats);
+}
+export async function expandedMaps(sb) {
+  const { error } = await sb.from("imperio_matches").select("ruleset").limit(1);
+  if (!error) return true;
+  if (["42703","PGRST204"].includes(error.code) || /ruleset/i.test(error.message || "")) return false;
+  throw error;
 }
 export async function getMatch(sb, id) {
   return sortSeats(one(await take(sb.from("imperio_matches").select(`${MATCH},imperio_seats(${SEATS})`).eq("id", id).limit(1))) ?? null);
@@ -32,7 +59,7 @@ export const startMatch = async (sb, id) => one(await take(sb.rpc("imperio_start
 export const finishMatch = (sb, id, result) => take(sb.rpc("imperio_finish", { p_match: id, p_result: result }));
 
 // Órdenes guardadas (para volver a entrar). Vienen de 1000 en 1000.
-export async function history(sb, id, fromTurn = 0, toTurn = 1e6) {
+export async function history(sb, id, fromTurn = 0, toTurn = 2147483647) {
   const out = [];
   for (let from = 0; ; from += 1000) {
     const rows = await take(sb.from("imperio_turns").select("turn,seat,cmds").eq("match_id", id)
@@ -118,8 +145,9 @@ export function settingsOf(row) {
   let ai = 0;
   return {
     seed: row.seed, size: row.size, mapType: row.map_type, popLimit: row.pop_limit, timeLimit: row.time_limit, speed: row.speed || 1,
+    hostSeat: row.imperio_seats.find(s => s.user_id === row.host_id)?.seat ?? 0,
     players: row.imperio_seats.map((s) => ({
-      name: s.kind === "human" ? s.name || "Viajero" : `Máquina ${++ai}`, civ: s.civ, team: s.team,
+      name: s.kind === "human" ? s.name || "Player" : `AI ${++ai}`, civ: s.civ, team: s.team,
       kind: s.kind === "human" ? "human" : "ai", level: s.level || "normal",
     })),
   };
