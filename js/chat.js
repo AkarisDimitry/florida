@@ -5,6 +5,7 @@
 // Todo vive en su propio contenedor (#chat-view): la página no lo repinta, así que no se pierde lo escrito, el foco ni un audio que suena.
 // Datos: tablas chat_messages y chat_acks (supabase/chat.sql); las alertas se crean con la función send_alert.
 import { state, ctx } from "./state.js";
+import { chatStyle } from "./chat-style.js";
 import { localChat } from "./chat-local.js";
 import { toolsHtml, searchChat, messageOptions } from "./chat-panel.js";
 import { currentPosition } from "./geo.js";
@@ -76,7 +77,7 @@ const S = {
   alertBusy: false,
   refreshing: null,
 };
-let live, art, journey;
+let live, art, journey, look;
 let pendingFocus = null;
 const socialBusy = new Set();
 
@@ -245,7 +246,7 @@ async function load() {
       // La primera copia debe estar lista aunque se cierre o recargue inmediatamente.
       // Solo agrupamos las escrituras de actualizaciones en directo.
       if (!S.failed && !S.missing && !S.interrupted) local.snapshot(S.messages, S.acks, PAGE);
-      if (S.visible) positionOnEntry();
+      if (S.visible) { positionOnEntry(); look?.welcome(); }
       if (!S.failed && !S.missing) { flushQueue(); live?.sync(true); }
     }
   }
@@ -378,8 +379,10 @@ function onMessage(m, { silent = false } = {}) {
   const mine = isMine(m);
   if (S.visible && !document.hidden) {
     appendEl(m, mine);
-    if (nearBottom()) markSeen();
-    else paintBadge();
+    if (nearBottom()) {
+      markSeen();
+      if (!silent && m.kind==="texto" && !S.recording && Date.now()-Date.parse(m.created_at)<10000) look?.sent(messageMedia(m));
+    } else paintBadge();
   } else {
     S.dirty = true;
     if (!silent) paintBadge();
@@ -894,7 +897,8 @@ function buildUi() {
   el.dataset.ready = "1";
   el.innerHTML = `<div class="chat-shell">
     <div class="chat-status" id="chat-status" role="status" hidden></div>
-    <div class="trip-stories"><div class="story-bar" id="chat-stories" aria-label="Historias" hidden></div><div class="story-bar" id="chat-recaps" hidden></div></div>
+    <div class="trip-stories"><div class="story-bar" id="chat-stories" aria-label="Historias" hidden></div><div class="story-bar" id="chat-recaps" hidden></div>
+      <button type="button" data-chat="personalize" class="look-open" title="Personalizar chat" aria-label="Personalizar chat" aria-haspopup="dialog">${icon("sparkle",22)}</button></div>
     <div class="chat-pins" id="chat-pins" aria-label="Mensajes fijados" hidden></div>
     <div class="chat-history">
     <div class="chat-list" id="chat-list" role="log" aria-live="polite" aria-label="Mensajes del chat"></div>
@@ -1253,7 +1257,10 @@ async function send(retry = null) {
   S.sending = m._pending;
   paintComposer();
   if (retry) redrawMessage(m);
-  else appendEl(m, true);
+  else {
+    appendEl(m, true);
+    look?.sent(item || messageMedia(m));
+  }
   if (m._queued) return;
   try {
     // Primero los adjuntos (foto o audio), luego el mensaje que los lleva.
@@ -1482,6 +1489,10 @@ async function onClick(event) {
   if (target.closest("#chat-tools")) closePanels();
   if (target.closest(".chat-choices")) panel.close();
   switch (chat) {
+    case "personalize":
+      closePanels();
+      q("#chat-input").blur();
+      return look?.open();
     case "kp-open":
       return openKlipy(id,q("#chat-emoji-search").value);
     case "kp-saved":
@@ -1710,7 +1721,7 @@ export function initChat() {
     if (current(S.local) && !S.loading && !S.failed && !S.missing) S.local.snapshot(S.messages, S.acks, PAGE);
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { live?.stop(); return; }
+    if (document.hidden) { live?.stop(); look?.stop(); return; }
     if (!S.started) return;
     art?.expire();
     if (S.visible) live?.sync(true);
@@ -1729,6 +1740,8 @@ function resetAccount() {
   paintMemoryLinks();
   q(".trip-tools").hidden=true;
   live?.destroy();
+  look?.destroy();
+  look=null;
   art?.destroy();
   live = art = null;
   S.art = null;
@@ -1764,7 +1777,11 @@ export function syncChat() {
     S.started = true;
     const shared = { local:S.local, db:sb(), q, current, offline, stick:keepBottom };
     journey = chatTrip({...shared,chat:S,clearReply,postMessage:onMessage});
-    art = chatMedia({ ...shared, choose:chooseArt, history:()=>({messages:S.messages,hasMore:S.hasMore,oldest:S.oldest}) });
+    look=chatStyle({...shared,root:root(),resize:autosize,latest:()=>{
+      const last=S.messages.at(-1);
+      return last?.kind==="texto" && confirmed(last) ? messageMedia(last) : null;
+    }});
+    art = chatMedia({ ...shared, viewer:look.viewer, choose:chooseArt, history:()=>({messages:S.messages,hasMore:S.hasMore,oldest:S.oldest}) });
     live = liveChat({ ...shared, state:S, update:updateMessage, media:art, afterInput:() => { autosize(); saveDraft(); } });
     S.saved = new Set(S.local.read("guardados", []));
     const recent = S.local.read("recientes", {});
@@ -1776,6 +1793,7 @@ export function syncChat() {
     S.replyTo = draft.reply || null;
     autosize();
     subscribe();
+    if (S.visible) look.enter(true);
     load();
   } else if (S.started) {
     if (S.interrupted && !state.offline && navigator.onLine !== false) catchUp();
@@ -1812,6 +1830,7 @@ export function enterChat() {
   if (!S.started || !current(S.local)) paint();
   else {
     positionOnEntry();
+    look?.enter(S.loading);
     art?.expire();
     live?.sync(true);
     journey?.maps.reload();
@@ -1825,6 +1844,7 @@ export function enterChat() {
 export function leaveChat() {
   if (!S.visible) return;
   S.visible = false;
+  look?.leave();
   journey?.interrupt();
   journey?.maps.render();
   live?.stop();

@@ -1,4 +1,5 @@
 // Biblioteca familiar. La imagen completa de una historia se pide solo al abrirla y nunca se cachea.
+import { travelPack } from "./chat-stickers.js";
 import { klipyPicker, klipyItem, klipyImage, klipyCredit, klipyMessage, weeklyTop } from "./chat-klipy.js";
 import { state } from "./state.js";
 import { esc, toast } from "./util.js";
@@ -11,7 +12,7 @@ import { showExtra } from "./chat-live.js";
 const pack = [
   ["sol","Día de playa","sol verano"],["vuelo","¡Despegamos!","viaje avión aeropuerto"],
   ["amor","Los quiero","corazón amor"],["fiesta","¡A festejar!","cumpleaños fiesta feliz"],
-].map(([id,label,tags]) => ({id,label,tags,kind:"gif",src:"img/chat-"+id+".gif"})).concat([
+].map(([id,label,tags]) => ({id,label,tags,kind:"gif",src:"img/chat-"+id+".gif"})).concat(travelPack,[
   ["🚙","En camino"],["😎","De vacaciones"],["🐊","¡Florida!"],["🤣","Jajaja"],
   ["🥳","¡Vamos!"],["📸","Foto de grupo"],["🍕","Tengo hambre"],["🦩","Miami"],
   ["🙌","¡Llegamos!"],["💗","Gracias"],["😴","A dormir"],["🤿","Al agua"],
@@ -27,7 +28,7 @@ export function messageMedia(m) {
 export function graphic(item) {
   if (item.klipy) return klipyImage(item);
   if (item.emoji) return `<span class="travel-sticker"><span aria-hidden="true">${item.emoji}</span><b>${esc(item.label)}</b></span>`;
-  return `<img ${item.src ? 'src="'+item.src+'"' : 'data-chat-media="'+esc(item.id)+'"'} alt="${esc(item.label)}" decoding="async">`;
+  return `<img ${item.src ? 'src="'+esc(item.src)+'"' : 'data-chat-media="'+esc(item.id)+'"'} alt="${esc(item.label)}" decoding="async">`;
 }
 export function mediaHtml(item) {
   if (item.klipy) return klipyMessage(item);
@@ -105,7 +106,7 @@ function renderPhoto(canvas,img,kind,form) {
     ctx.strokeText(label,n/2,n-30,n-20); ctx.fillText(label,n/2,n-30,n-20);
   }
 }
-export function chatMedia({local,db,q,current,offline,stick,choose,history}) {
+export function chatMedia({local,db,q,current,offline,stick,choose,history,viewer}) {
   const active = () => current(local);
   const dialog = q("#chat-extra"), box = q("#chat-stories");
   const library = new Map(pack.map((p) => [p.id,p]));
@@ -191,11 +192,17 @@ export function chatMedia({local,db,q,current,offline,stick,choose,history}) {
       <button type="button" data-chat="art-fav" data-id="${esc(p.id)}" aria-pressed="${favorites.has(p.id)}" aria-label="Favorito · ${esc(p.label)}">${favorites.has(p.id)?"★":"☆"}</button></div>`;
     const popular = !term && tab==="sticker" ? ranking().map(([id])=>items.find((p)=>p.id===id)).filter(Boolean).slice(0,3) : [];
     const shortcuts = tab==="fav" ? `<button type="button" class="art-shortcut" data-chat="kp-saved">★ Favoritos de KLIPY</button>` :
-      `<button type="button" class="art-shortcut" data-chat="kp-open" data-id="${tab==="sticker"?"stickers":"gifs"}">${term?"Buscar en KLIPY":"🔥 Tendencias de KLIPY"}</button>`;
+      `<button type="button" class="art-shortcut" data-chat="kp-open" data-id="${tab==="sticker"?"stickers":"gifs"}">${term?"Buscar en KLIPY":tab==="sticker"?"🔥 KLIPY":"🔥 Tendencias de KLIPY"}</button>`;
     const makeMeme = tab==="sticker" ? `<button type="button" data-chat="art-create" data-id="meme" class="art-shortcut">Crear meme</button>` : "";
     const latest = !term && tab!=="fav" ? recent.map((id) => items.find((p) => p.id===id)).filter(Boolean).slice(0,4) : [];
-    results.innerHTML = `<div class="art-library"><div class="art-shortcuts">${shortcuts}${makeMeme}</div>${latest.length?`<b>Recientes</b><div class="art-grid">${latest.map(itemHtml).join("")}</div><b>Biblioteca</b>`:""}
-      <div class="art-grid">${create}${items.map(itemHtml).join("")}</div>
+    const family=items.filter(p=>!p.emoji && !p.src);
+    const split=tab==="sticker" && !term;
+    const groupHtml=(label,group)=>group.length?`<b>${label}</b><div class="art-grid">${group.map(itemHtml).join("")}</div>`:"";
+    const catalog=split?`${groupHtml("Del grupo",family.slice(0,3))}
+      ${groupHtml("Miami · con efectos",travelPack)}${groupHtml("Más del grupo",family.slice(3))}
+      ${groupHtml("Clásicos del viaje",items.filter(p=>p.emoji))}`:`<div class="art-grid">${create}${items.map(itemHtml).join("")}</div>`;
+    results.innerHTML = `<div class="art-library${split?" art-stickers":""}"><div class="art-shortcuts">${split?`<button type="button" class="art-shortcut" data-chat="art-create" data-id="sticker">+ Sticker</button>`:""}${makeMeme}${shortcuts}</div>${groupHtml("Recientes",latest)}${latest.length&&!split?"<b>Biblioteca</b>":""}
+      ${catalog}
       ${popular.length?`<b>Top semanal · mensajes cargados</b><div class="art-grid">${popular.map(itemHtml).join("")}</div>`:""}
       ${items.length?"":`<small>${tab==="fav"&&!term?"Tocá ☆ en un sticker o GIF para guardarlo.":"Sin resultados."}</small>`}</div>`;
   }
@@ -212,6 +219,7 @@ export function chatMedia({local,db,q,current,offline,stick,choose,history}) {
     showExtra(dialog,item.label,`<div class="art-large">${graphic(item)}</div>
       ${item.klipy?klipyCredit(item)+`<button type="button" class="btn ghost" data-kp-star>${favorites.has(item.id)?"Quitar de favoritos":"☆ Guardar en favoritos"}</button>`:""}
       <button type="button" class="btn primary" data-reuse>Usar en mi mensaje</button>`);
+    viewer(dialog,item);
     if (item.klipy) dialog.querySelector("[data-kp-star]").onclick=(e)=>{
       e.currentTarget.textContent=remote.toggle(item.id)?"Quitar de favoritos":"☆ Guardar en favoritos";
     };

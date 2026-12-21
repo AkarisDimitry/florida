@@ -37,6 +37,7 @@ export function toolsHtml() {
       `<button type="button" class="chat-tool" data-chat="${action}"><span>${icon(graphic, 23)}</span>${label}</button>`).join("")}</div>
     <div class="trip-tools" hidden><button type="button" data-chat="live-share">${icon("locate",19)} En vivo</button>
       <button type="button" data-chat="record-video">${icon("play",18)} Videomensaje</button></div>
+    <button type="button" class="look-tool" data-chat="personalize" aria-haspopup="dialog">${icon("sparkle",19)} Personalizar chat ${icon("chevronR",16)}</button>
     <div class="chat-phrases" role="group" aria-label="Frases rápidas">
       ${["Voy en camino", "Ya llegué", "¿Dónde están?"].map((t) => `<button type="button" data-chat="phrase" data-text="${t}">${t}</button>`).join("")}
     </div>
