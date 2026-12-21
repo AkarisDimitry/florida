@@ -1,5 +1,6 @@
-import { state, ctx, VIEWS, hashOf, viewOfHash, planTabOfHash, persist } from "./state.js";
+import { state, ctx, hashOf, viewOfHash, planTabOfHash, persist } from "./state.js";
 import { createStore, getName, setName } from "./store.js";
+import { loadMapLibrary } from "./maplibre.js";
 import { createMap } from "./map.js";
 import { prepareImage } from "./images.js";
 import { batchLocator, photoLocationEnabled } from "./fotoloc.js";
@@ -35,7 +36,7 @@ import { categoryActions } from "./categorias.js";
 import { mapExpenses } from "./mapgastos.js";
 import { currentTracks } from "./maprecorrido.js";
 import { ubicarActions } from "./ubicar.js";
-import { initChat, syncChat, enterChat, leaveChat, openChatMessage, postChatSocial } from "./chat.js";
+import { initChat, syncChat, enterChat, leaveChat, ackChat, openChatMessage, postChatSocial } from "./chat.js";
 import { openSocial, SOCIAL_GAMES } from "./chat-social.js";
 import { initUpdates } from "./actualizar.js";
 import { reaccionesActions, syncReacciones } from "./reacciones.js";
@@ -81,13 +82,19 @@ async function refresh() {
     dataOwner = owner;
     Object.assign(state, { activities: [], comments: [], photos: [], audios: [], expenses: [], checklist: [], isAdmin: false, requests: [], myRequest: null, member: !owner, offline: false });
     syncPhotoCache();
+    syncChat();
   }
   try {
     if (supabase && !owner) {
       Object.assign(state, { activities: [], comments: [], photos: [], audios: [], expenses: [], checklist: [], isAdmin: false, requests: [], myRequest: null, member: true, offline: false });
       localStorage.removeItem(SNAPSHOT_KEY);
     } else {
-      const data = await ctx.store.load();
+      const data = await ctx.store.load(() => {
+        // Con el acceso comprobado el chat ya se puede abrir mientras se firman fotos y audios.
+        if (owner !== ctx.store.user?.id || state.view !== "chat" || state.member) return;
+        state.member = true;
+        render();
+      });
       if (ctx.store.user?.id !== owner) return;
       Object.assign(state, data, { offline: false });
       if (supabase && state.member) saveSnapshot();
@@ -200,7 +207,17 @@ let mapWasVisible = false;
 let mapFitted = false;
 
 // Las secciones de «Más» (entrenos, juegos, álbum) se ven con la pestaña «Más» marcada.
-const TAB_ORDER = ["map", "plan", "photos", "chat", "more"];
+const TAB_ORDER = $$("#tabbar .tab").map((tab) => tab.dataset.view);
+if (!viewOfHash(location.hash) && TAB_ORDER.includes(settings.home)) state.view = settings.home;
+
+function loadGameStyles() {
+  if (document.querySelector("link[data-game-css]")) return;
+  for (const game of ["batalla", "bolsa", "bingo", "dibujos", "turno", "mesa", "imperio"]) {
+    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: `css/juego-${game}.css` });
+    link.dataset.gameCss = game;
+    document.head.append(link);
+  }
+}
 const tabOf = (view) => ({ train: "more", games: "more", album: "more" })[view] ?? view;
 
 function render({ user = false } = {}) {
@@ -218,6 +235,7 @@ function render({ user = false } = {}) {
     else tab.removeAttribute("aria-current");
   }
 
+  if (view === "games") loadGameStyles();
   const showMap = view === "map";
   // Si suena una nota de voz, el repintado espera a que termine o se pause (si no, se cortaría el audio cada vez que alguien escribe).
   const playing = [...document.querySelectorAll("#main audio, #lightbox audio")].find((a) => !a.paused && !a.ended);
@@ -399,8 +417,17 @@ function allCoords() {
   return [...currentRoutes().flatMap((r) => r.coords), ...locatedStops().map((s) => [s.lng, s.lat]), ...(state.layers.photos ? mapPhotos().map((p) => [p.lng, p.lat]) : []), ...(state.layers.expenses !== false ? mapExpenses().map((e) => [e.lng, e.lat]) : []), ...(state.layers.tracks !== false ? currentTracks().flatMap((t) => t.coords) : [])];
 }
 
-function renderMapView(becameVisible) {
+async function renderMapView(becameVisible) {
   const map = ctx.map;
+  if (!window.maplibregl) {
+    $("#map-sheet").innerHTML = '<div class="sheet-empty" role="status">Cargando el mapa…</div>';
+    const ready = await loadMapLibrary();
+    if (mapView.hidden) return;
+    if (!ready) {
+      $("#map-sheet").innerHTML = '<div class="sheet-empty">Mapa sin conexión <button class="btn small" data-action="retry-map">Reintentar</button></div>';
+      return;
+    }
+  }
   if (!map.ready() && !map.init(theme())) {
     $("#map-chips").innerHTML = "";
     $("#map-sheet").innerHTML = `<div class="sheet-empty"><div><strong>No se puede mostrar el mapa</strong><p>${esc(map.error()?.message ?? "")}</p></div></div>`;
@@ -524,6 +551,7 @@ async function openChatGame(game, room) {
 async function pickOnMap(text) {
   const previous = state.view;
   const previousTab = state.planTab; // al volver, la misma sección del Itinerario (p. ej. Cuentas, si se elige el sitio de un gasto)
+  if (!await loadMapLibrary()) { toast("El mapa no está disponible."); return null; }
   setView("map");
   if (!ctx.map.ready()) {
     toast("El mapa no está disponible.");
@@ -537,7 +565,8 @@ async function pickOnMap(text) {
   return spot;
 }
 
-function focusStopOnMap(id) {
+async function focusStopOnMap(id) {
+  if (!await loadMapLibrary()) return toast("No se pudo cargar el mapa.");
   state.selectedStop = id;
   state.day = null;
   setView("map");
@@ -546,13 +575,15 @@ function focusStopOnMap(id) {
 }
 
 // Lleva al mapa a donde ha compartido su ubicación otro viajero.
-function focusPerson(lat, lng) {
+async function focusPerson(lat, lng) {
+  if (!await loadMapLibrary()) return toast("No se pudo cargar el mapa.");
   state.day = null;
   setView("map");
   if (ctx.map.ready()) ctx.map.flyTo(lat, lng, 15);
 }
 
-function focusPhotoOnMap(id) {
+async function focusPhotoOnMap(id) {
+  if (!await loadMapLibrary()) return toast("No se pudo cargar el mapa.");
   const photo = state.photos.find((p) => p.id === id);
   if (!hasCoords(photo)) return;
   state.selectedPhoto = id;
@@ -603,11 +634,14 @@ const actions = {
   "show-on-map": ({ id }) => focusStopOnMap(id),
   "invite-plan": ({ id }) => openSocial({ activity: id }),
   "invite-game": ({ game, room }) => openSocial({ game, room }),
-  "day-on-map": ({ day }) => {
+  "retry-map": () => renderMapView(true),
+  "day-on-map": async ({ day }) => {
+    if (!await loadMapLibrary()) return toast("No se pudo cargar el mapa.");
     setView("map");
     selectDay(day);
   },
-  "photos-on-map": () => {
+  "photos-on-map": async () => {
+    if (!await loadMapLibrary()) return toast("No se pudo cargar el mapa.");
     setView("map");
     const coords = mapPhotos().map((p) => [p.lng, p.lat]);
     if (coords.length) ctx.map.fit(coords, { maxZoom: 14 });
@@ -852,11 +886,11 @@ main.addEventListener(
 );
 
 // pestañas
-const TABS = { map: ["map", "Mapa"], plan: ["calendar", "Itinerario", "Plan"], photos: ["camera", "Fotos"], chat: ["chat", "Chat"], more: ["grid", "Más"] };
-for (const tab of $$(".tab")) {
-  const [ico, label, short] = TABS[tab.dataset.view];
-  // En pantallas estrechas (con cinco pestañas) se usa el nombre corto: «Plan» en vez de «Itinerario».
-  tab.innerHTML = `${icon(ico, 22)}<span class="tab-label"><span class="full">${label}</span>${short ? `<span class="short">${short}</span>` : ""}</span>`;
+const TABS = { map: ["map", "Mapa"], plan: ["calendar", "Plan"], chat: ["conversation", "Chat"], photos: ["images", "Fotos"], more: ["grid", "Más"] };
+for (const tab of $$("#tabbar .tab")) {
+  const [ico, label] = TABS[tab.dataset.view];
+  const graphic = tab.dataset.view === "chat" ? `<span class="tab-chat-icon">${icon(ico, 26)}</span>` : icon(ico, 22);
+  tab.innerHTML = `${graphic}<span class="tab-label">${label}</span>`;
   tab.addEventListener("click", () => setView(tab.dataset.view));
 }
 initChat();
@@ -1187,7 +1221,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("hashchange", () => {
   const hash = location.hash;
   const view = viewOfHash(hash);
-  if (ctx.store && /^#(?:chat\?m=|plan\?a=)/.test(hash)) return goTo(hash);
+  if (ctx.store && /^#(?:chat\?(?:m|compose)=|plan\?a=)/.test(hash)) return goTo(hash);
   if (view && ctx.store) setView(view, planTabOfHash(location.hash));
 });
 darkQuery.addEventListener("change", () => ctx.map?.setTheme(theme()));
@@ -1201,8 +1235,8 @@ initPhotoCache();
 initEncuentro({ chips: () => state.view === "map" && ctx.map?.ready() && ($("#map-chips").innerHTML = renderChips()) });
 
 try {
-  ctx.actions = { go: setView, openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson,
-    alert: showAlert, openChatMessage, postChatSocial, openChatPlan, openChatGame, ...iaApi,
+  ctx.actions = { go: setView, openActivity, showTripPhotos: showPhoto, openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson,
+    alert: showAlert, ackChat, openChatMessage, postChatSocial, openChatPlan, openChatGame, ...iaApi,
     showCodeStep: (email) => { state.loginEmail = email; state.loginStep = "code"; render(); } };
   ctx.store = await createStore(scheduleRefresh, schedulePeople);
   if (ctx.store.mode === "supabase") await initCola(); // fotos guardadas en el móvil esperando señal (cola.js)
@@ -1224,6 +1258,7 @@ try {
     /* sin sessionStorage */
   }
   await refresh();
+  window.addEventListener("online", scheduleRefresh);
   colaStart();
   await receiveSharedPhotos().catch((err) => console.warn("Fotos compartidas:", err.message || err));
   await receiveSharedPlace().catch((err) => console.warn("Lugar compartido:", err.message || err));
@@ -1236,5 +1271,18 @@ try {
 
 // Instalación y uso sin conexión: solo en HTTPS (en local se evita para no cachear versiones viejas).
 if ("serviceWorker" in navigator && location.protocol === "https:") {
-  navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Sin service worker:", err.message));
+  // Durante una actualización "ready" puede referirse todavía al worker anterior.
+  let remembered;
+  const rememberModules = (worker) => {
+    if (!worker || remembered === worker) return;
+    remembered = worker;
+    const urls = performance.getEntriesByType("resource").map((r) => r.name)
+      .filter((url) => url.startsWith("https://cdn.jsdelivr.net/npm/") && url.endsWith("/+esm"));
+    worker?.postMessage({ type: "cache-modules", urls: [...new Set(urls)] });
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", () => rememberModules(navigator.serviceWorker.controller));
+  navigator.serviceWorker.register("sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then((registration) => rememberModules(registration.active))
+    .catch((err) => console.warn("Sin service worker:", err.message));
 }

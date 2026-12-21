@@ -45,7 +45,7 @@ const kindOn = (kind) => ALWAYS.has(kind) || prefs.kinds?.[kind] !== false;
 const muted = () => Number(prefs.mutedUntil) > Date.now();
 // El chat tiene su propio contador: no se mezcla con la campana ni con «Novedades».
 const inFeed = (i) => i.kind !== "chat" && kindOn(i.kind);
-const chatOpen = () => location.hash === "#chat" || Boolean($("#chat-dialog")?.open);
+const chatOpen = () => state.view === "chat" && !$("#chat-view")?.hidden;
 const savePrefsLocal = () => persist(PREFS_KEY, prefs);
 
 const sb = () => ctx.store?.sb;
@@ -303,7 +303,9 @@ export function showAlert({ title, body = "", urgent = false, url = null, kind =
       }
     });
   } else {
-    const label = url ? loud ? "¡Ver ya!" : OPEN_LABEL[kind] || "Ver" : "Entendido";
+    const label = kind === "chat" && url?.includes("compose=1") ? "Responder" :
+      kind === "chat" && url?.startsWith("#chat?m=") ? "Participar" :
+      url ? loud ? "¡Ver ya!" : OPEN_LABEL[kind] || "Ver" : "Entendido";
     el.innerHTML = `<button type="button" class="aviso-main" aria-label="${esc(`${text}. ${body} ${label}`.trim())}">${head}
       <span class="aviso-go">${label}</span></button>
     <button type="button" class="aviso-x" aria-label="Cerrar el aviso">${icon("x", 18)}</button>`;
@@ -356,9 +358,13 @@ export function goTo(url) {
   const view = viewOfHash(base);
   if (!view) return;
   const tab = planTabOfHash(base);
-  if (state.view !== view || (view === "plan" && state.planTab !== tab)) location.hash = base;
+  if (state.view !== view || (view === "plan" && state.planTab !== tab)) {
+    if (ctx.store && ctx.actions.go) ctx.actions.go(view, tab);
+    else location.hash = base;
+  }
   const message = view === "chat" && new URLSearchParams(query || "").get("m");
-  if (message) ctx.actions.openChatMessage(message);
+  const compose = view === "chat" && new URLSearchParams(query || "").get("compose") === "1";
+  if (message || compose) ctx.actions.openChatMessage(message, compose);
   const activity = new URLSearchParams(query || "").get("a");
   if (activity) highlightActivity(activity);
 }
@@ -481,15 +487,24 @@ function announce(item) {
   if (!kindOn(item.kind)) return;
   if (item.kind === "alerta") {
     // «Ven aquí / necesito ayuda»: siempre, a pantalla completa, sin ocultarse sola. Misma clave que usa el chat: la etiqueta («alerta-<mensaje>»).
-    showAlert({ title: item.title, body: item.body, url: item.url, kind: "alerta", id: item.id, sticky: true, dedupeKey: item.tag || item.id });
+    const message = /^alerta-([a-f\d-]{36})$/i.exec(item.tag || "")?.[1];
+    const url = message ? `#chat?m=${message}` : item.url;
+    const actions = message ? [{ label: "Ver", url, primary: true }, { label: "Entendido", onClick: () => ctx.actions.ackChat(message) }] : null;
+    showAlert({ title: item.title, body: item.body, url, kind: "alerta", id: item.id, sticky: true, dedupeKey: item.tag || item.id, actions });
     return;
   }
   if (muted() && item.kind !== "prueba") return;
-  if (item.kind === "chat" && chatOpen()) {
+  const mention = item.kind === "chat" && item.tag?.startsWith("mencion-");
+  if (item.kind === "chat" && chatOpen() && !mention) {
     if (prefs.sound !== false && !isDuplicate(`chat-${item.from || item.id}`, 20)) playChime(false, true); // en el chat solo suena suave
     return;
   }
-  showAlert({ title: item.title, body: item.body, urgent: item.urgent, url: item.url, kind: item.kind, id: item.id, dedupeKey: item.kind === "chat" ? `chat-${item.from || item.id}` : item.id, dedupeSeconds: item.kind === "chat" ? 20 : 300 });
+  let url = mention ? item.url + "&compose=1" : item.url;
+  if (item.kind === "chat" && url === "#chat") {
+    const message = /^respuesta-([a-f\d-]{36})$/i.exec(item.tag || "")?.[1];
+    url = message ? `#chat?m=${message}&compose=1` : "#chat?compose=1";
+  }
+  showAlert({ title: item.title, body: item.body, urgent: item.urgent, url, kind: item.kind, id: item.id, dedupeKey: item.kind === "chat" && !mention ? `chat-${item.from || item.id}` : item.id, dedupeSeconds: item.kind === "chat" ? 20 : 300 });
 }
 
 // Una novedad nueva, por Realtime (fila de push_outbox) o por el service worker (mensaje «push»).
@@ -962,7 +977,7 @@ export function initAvisos() {
     else if (m?.type === "resubscribed" && online()) push.sync(sb()).then((r) => ((S.subscribed = Boolean(r.subscribed)), renderSettings())).catch(() => {});
   });
   // Un enlace directo de una notificación que abrió la web.
-  if (/^#(?:plan\?a=|chat\?m=)/.test(location.hash)) {
+  if (/^#(?:plan\?a=|chat\?(?:m|compose)=)/.test(location.hash)) {
     const hash = location.hash;
     history.replaceState(null, "", `${location.pathname}${location.search}${hash.split("?")[0]}`);
     setTimeout(() => goTo(hash), 800);

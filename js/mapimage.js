@@ -1,6 +1,7 @@
 // Mapas como imagen (para el álbum en pantalla y para el PDF). Se dibuja un mapa MapLibre fuera de pantalla,
 // se espera a que carguen las teselas y se copia el resultado a un <canvas> junto con las paradas numeradas.
 // Hay un solo mapa a la vez (los navegadores limitan los contextos WebGL) y los resultados se guardan en memoria.
+import { loadMapLibrary } from "./maplibre.js";
 import { config } from "./config.js";
 
 const ML = () => window.maplibregl;
@@ -43,7 +44,7 @@ const waitFor = (map, event, ms) =>
   });
 
 async function render({ stops, routes, width, height, numbered }) {
-  if (!ML()) throw new Error("la librería del mapa no está cargada");
+  if (!await loadMapLibrary()) throw new Error("la librería del mapa no está cargada");
   const ratio = 1.6;
   const holder = document.createElement("div");
   holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;pointer-events:none`;

@@ -6,6 +6,8 @@ import { toast, hideToast, slug, download, hasCoords, money, formatKm, formatTem
 import { settings } from "./settings.js";
 import { loadWeather, describeWeather } from "./weather.js";
 import { cityName, nearbyWiki } from "./places.js";
+import { analyzeDays, groupPhotos, nightlyStory } from "./viaje-auto.js";
+import { loadMemories, memories } from "./memorias.js";
 import { buildAlbum } from "./album.js";
 import { mapImage } from "./mapimage.js";
 import { fetchRoadRoute } from "./geo.js";
@@ -19,7 +21,10 @@ const M = 14; // margen
 const CW = W - 2 * M; // ancho útil
 const LIMIT = H - 20; // por debajo no se escribe: ahí va el pie
 const PT = 0.3528; // mm por punto tipográfico
-const C = { ink: "#0f172a", muted: "#5b6b82", line: "#d9e0ea", soft: "#f3f6fb", brand: "#0369a1", brand2: "#0f766e", gold: "#f59e0b", white: "#ffffff" };
+const C = { ink: "#22334d", muted: "#485c73", line: "#d7dfe6", soft: "#f5f6fa", brand: "#226264", brand2: "#76516c", gold: "#db821a", white: "#ffffff", paper: "#fffaf2" };
+const P = ["#cceee3","#ffdbcc","#e4def9","#cfeaf9","#fbe9b4","#fad8e6"];
+const BARS = ["#ab9ad7","#e8b069","#67bbae","#df8ca0","#82b4db","#90bc81"];
+const CATEGORY_INK = new Map(CATEGORIES.map(({key},i)=>[key,["#e5b877","#e7898a","#a794d6","#77acd3","#59ac99","#8eba70","#df96bb","#a4b3c7"][i]]));
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -34,9 +39,9 @@ export const latin = (text) =>
     .replace(/[ \t]{2,}/g, " ")
     .trim();
 
-const capDate = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const capDate = new Intl.DateTimeFormat("es", { timeZone:"America/New_York", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const capDateWall = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
-const fullDate = new Intl.DateTimeFormat("es", { day: "numeric", month: "long", year: "numeric" });
+const fullDate = new Intl.DateTimeFormat("es", { timeZone:"UTC", day: "numeric", month: "long", year: "numeric" });
 const capDay = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", timeZone: "UTC" });
 const when = (p) => safeFormat(p.taken_at ? capDateWall : capDate, p.taken_at || p.created_at);
 const coords = (o) => `${o.lat.toFixed(5)}, ${o.lng.toFixed(5)}`;
@@ -92,53 +97,64 @@ function drawCover(g, image, x, y, w, h) {
 }
 
 function coverCanvas(images) {
-  const cw = 1240;
-  const ch = 1754;
-  const canvas = Object.assign(document.createElement("canvas"), { width: cw, height: ch });
+  const w = 1456, h = 1008, gap = 16;
+  const canvas = Object.assign(document.createElement("canvas"), { width:w, height:h });
   const g = canvas.getContext("2d");
-  const base = g.createLinearGradient(0, 0, cw, ch);
-  base.addColorStop(0, "#0369a1");
-  base.addColorStop(1, "#0f766e");
-  g.fillStyle = base;
-  g.fillRect(0, 0, cw, ch);
-
-  const gap = 8;
-  const top = 1130;
+  g.fillStyle = C.paper;
+  g.fillRect(0, 0, w, h);
+  function frame(i, x, y, width, height) {
+    g.save();
+    g.beginPath();
+    g.roundRect(x, y, width, height, 44);
+    g.clip();
+    drawCover(g, images[i], x, y, width, height);
+    g.restore();
+  }
   const n = images.length;
-  if (n === 1) drawCover(g, images[0], 0, 0, cw, top);
-  else if (n === 2) {
-    drawCover(g, images[0], 0, 0, cw / 2 - gap / 2, top);
-    drawCover(g, images[1], cw / 2 + gap / 2, 0, cw / 2 - gap / 2, top);
-  } else if (n === 3) {
-    drawCover(g, images[0], 0, 0, 740, top);
-    drawCover(g, images[1], 740 + gap, 0, cw - 740 - gap, top / 2 - gap / 2);
-    drawCover(g, images[2], 740 + gap, top / 2 + gap / 2, cw - 740 - gap, top / 2 - gap / 2);
-  } else if (n >= 4) {
-    drawCover(g, images[0], 0, 0, 740, top);
-    const cell = (cw - 740 - gap * 2) / 2;
-    const rows = (top - gap) / 2;
-    [images[1], images[2], images[3], images[4]].forEach((image, i) => {
-      if (image) drawCover(g, image, 740 + gap + (i % 2) * (cell + gap), Math.floor(i / 2) * (rows + gap), cell, rows);
-      else {
-        g.fillStyle = "rgba(255,255,255,0.12)";
-        g.fillRect(740 + gap + (i % 2) * (cell + gap), Math.floor(i / 2) * (rows + gap), cell, rows);
-      }
-    });
-  } else {
-    g.fillStyle = "rgba(255,255,255,0.08)";
-    for (const [x, y, r] of [[280, 360, 320], [960, 640, 420], [520, 900, 200]]) {
+  if (!n) {
+    // Postal de sol, dunas y mar cuando el viaje aún no tiene fotos.
+    g.beginPath();
+    g.roundRect(0, 0, w, h, 48);
+    g.clip();
+    const sky = g.createLinearGradient(0, 0, 0, 640);
+    sky.addColorStop(0, "#b6dbea");
+    sky.addColorStop(1, "#ffddcb");
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#fff1ad";
+    g.beginPath();
+    g.arc(920, 479, 235, 0, Math.PI * 2);
+    g.fill();
+    for (const [i,color] of ["#91c7cc","#79b8b8","#3d929c","#f9ceaa","#ed9a8a"].entries()) {
+      g.fillStyle = color;
+      const y = 557 + i * 88;
       g.beginPath();
-      g.arc(x, y, r, 0, Math.PI * 2);
+      g.moveTo(0, y);
+      g.bezierCurveTo(488, y - 32 * i, 880, y + 49 * i, w, y - 20 * i);
+      g.lineTo(w, h);
+      g.lineTo(0, h);
       g.fill();
     }
+    g.strokeStyle = "#345469";
+    g.lineWidth = 10;
+    g.lineCap = "round";
+    for (const [x,y,r] of [[265,252,66],[410,348,44],[483,218,30]]) {
+      g.beginPath();
+      g.moveTo(x-r,y-r*.5);
+      g.quadraticCurveTo(x-r*.2,y-r*.5,x,y);
+      g.quadraticCurveTo(x+r*.2,y-r*.7,x+r,y-r*.7);
+      g.stroke();
+    }
+  } else if (n === 1) frame(0, 0, 0, w, h);
+  else {
+    const right = n === 2 ? 736 : 880;
+    frame(0, 0, 0, right-gap, h);
+    const rows = n === 5 ? 2 : n-1;
+    const cols = n === 5 ? 2 : 1;
+    const cellW = (w-right+gap)/cols, cellH = (h+gap)/rows;
+    for (let j = 0; j < n-1; j++) frame(j+1, right + (j%cols)*cellW, Math.floor(j/cols)*cellH, cellW-gap, cellH-gap);
   }
-  const fade = g.createLinearGradient(0, n ? 700 : 0, 0, ch);
-  fade.addColorStop(0, "rgba(6,38,58,0)");
-  fade.addColorStop(0.42, "rgba(6,38,58,0.92)");
-  fade.addColorStop(1, "#06263a");
-  g.fillStyle = fade;
-  g.fillRect(0, n ? 700 : 0, cw, ch);
-  return canvas.toDataURL("image/jpeg", 0.86);
+  return canvas.toDataURL("image/jpeg", 0.88);
 }
 
 // ---------- el libro ----------
@@ -154,6 +170,11 @@ class Book {
     this.y = M;
     this.context = ""; // texto del encabezado de las páginas siguientes
     this.labels = new Map(); // nº de página -> { text, banded }
+    this.contents = [];
+    this.dayLinks = new Map();
+    this.dayPages = new Map();
+    this.accent = P[0];
+    this.sectionTitle = "Álbum de viaje";
     this.labels.set(1, { cover: true });
   }
 
@@ -164,7 +185,7 @@ class Book {
 
   page(label = this.context, banded = false) {
     this.doc.addPage();
-    this.labels.set(this.pageNumber, { text: label, banded });
+    this.labels.set(this.pageNumber, { text: label, banded, accent: this.accent, section: this.sectionTitle });
     this.y = M + 6;
   }
 
@@ -309,7 +330,7 @@ class Book {
         d.setFont("helvetica", "normal");
         d.setFontSize(7.2);
         this.ink(C.muted);
-        d.text(latin(`${p.created_by_name ? `${p.created_by_name}  ·  ` : ""}${when(p)}`), cx, ty, { maxWidth: cellW });
+        this.tag([p.created_by_name,when(p)].filter(Boolean).join(" · "),cx,ty,7.2,C.muted,"left",cellW,"normal");
         if (hasCoords(p)) {
           this.ink("#8a98ad");
           d.text(coords(p), cx, ty + 3.2, { maxWidth: cellW });
@@ -334,37 +355,146 @@ class Book {
 
   // ---------- páginas ----------
 
-  cover(coverData) {
-    const { trip, stats } = this.album;
+  tag(str, x, y, size=10, color=C.ink, align="left", width=CW, style="bold") {
     const d = this.doc;
-    d.addImage(coverData, "JPEG", 0, 0, W, H, undefined, "FAST");
-    const dates = trip.start && trip.end ? `${fullDate.format(utc(trip.start))} - ${fullDate.format(utc(trip.end))}` : "";
-    this.ink("#a9d6f0");
-    d.setFont("helvetica", "bold");
-    d.setFontSize(11);
-    d.text("ÁLBUM DEL VIAJE", M + 4, 196);
-    this.ink(C.white);
-    d.setFont("helvetica", "bold");
-    d.setFontSize(36);
-    const titleLines = d.splitTextToSize(latin(trip.name), CW - 8);
-    titleLines.forEach((line, i) => d.text(line, M + 4, 212 + i * 15));
-    let y = 212 + titleLines.length * 15 + 4;
-    d.setFont("helvetica", "normal");
-    d.setFontSize(16);
-    if (trip.destination) {
-      d.text(latin(trip.destination), M + 4, y);
-      y += 8;
+    let value = latin(str).replace(/\n/g, " ");
+    this.ink(color);
+    d.setFont("helvetica", style);
+    d.setFontSize(size);
+    if (d.getTextWidth(value) > width) {
+      d.setFontSize(Math.max(7, size * width / d.getTextWidth(value)));
+      if (d.getTextWidth(value) > width) value = d.splitTextToSize(value, width - 3)[0] + "…";
     }
-    d.setFontSize(12);
-    this.ink("#cfe6f5");
-    if (dates) d.text(latin(dates), M + 4, y);
-    const facts = [`${stats.days} ${stats.days === 1 ? "día" : "días"}`, stats.places ? `${stats.places} lugares` : "", stats.km ? formatKm(stats.km) : "", stats.photos ? `${stats.photos} fotos` : ""].filter(Boolean);
-    d.setFontSize(11);
-    d.text(latin(facts.join("   ·   ")), M + 4, 276);
-    if (stats.authors.length) {
-      d.setFontSize(9);
-      this.ink("#8fbbd6");
-      d.text(latin(`Con ${stats.authors.join(", ")}`), M + 4, 283);
+    d.text(value, x, y, {align});
+  }
+
+  cover(coverData) {
+    const { trip, stats, perDay } = this.album;
+    const d = this.doc;
+    this.fill(C.paper);
+    d.rect(0,0,W,H,"F");
+    const cities = [...new Set(perDay.map((r)=>r.city).filter(Boolean))];
+    const dest = trip.destination && trip.destination !== "Destino por definir" ? trip.destination : cities.join("  /  ");
+    this.tag("ÁLBUM DE VIAJE", M, 21, 11, C.brand);
+    P.forEach((color,i)=>{
+      this.fill(color);
+      d.circle(W-M-4-10*i, 19.5, 4, "F");
+    });
+    this.tag(trip.name || "Nuestro viaje", M, 48, 39);
+    if (dest) this.tag(dest, M, 61, 15, C.brand);
+    if (trip.start && trip.end) this.tag(`${fullDate.format(utc(trip.start))} – ${fullDate.format(utc(trip.end))}`, M, 72, 12, C.muted, "left", CW, "normal");
+    d.addImage(coverData, "JPEG", M, 83, CW, 126, undefined, "FAST");
+    const facts = [[perDay.length || stats.days,"JORNADAS"], [stats.activities,"PLANES"], [stats.photos,"FOTOS"], [stats.km ? formatKm(stats.km) : stats.places, stats.km ? "DE ITINERARIO" : "LUGARES"]];
+    facts.forEach(([v,label],i)=>{
+      const x=M+i*46.5;
+      this.fill(P[i]);
+      d.roundedRect(x,217,42.5,30,4,4,"F");
+      this.tag(v, x+21.25, 231, 18, C.ink, "center", 38);
+      this.tag(label, x+21.25, 240, 8, C.muted, "center", 38);
+    });
+    this.tag(stats.authors.join("   ·   "), M, 263, 11, C.ink, "left", CW, "normal");
+    this.stroke(C.line);
+    d.line(M,272,W-M,272);
+    this.tag("ABRIR EL ÍNDICE   >", W-M,282,9,C.brand,"right");
+    d.link(W-M-55,274,55,14,{pageNumber:2});
+  }
+
+  section(title, subtitle, draw) {
+    this.accent = P[this.contents.length % P.length];
+    this.sectionTitle = title;
+    const page = this.pageNumber + 1;
+    draw();
+    if (page <= this.pageNumber) this.contents.push({title,subtitle,page,color:this.accent});
+  }
+
+  contentsPage() {
+    const d=this.doc;
+    d.setPage(2);
+    this.tag("Índice",M,32,28);
+    this.tag("Tocá una sección para ir a ella. Desde el pie de cada página podés volver acá.",M,43,11,C.muted,"left",CW,"normal");
+    this.contents.forEach(({title,subtitle,page,color},i)=>{
+      const y=56+i*31;
+      this.fill(color);
+      d.roundedRect(M,y,CW,26,4,4,"F");
+      this.tag(String(i+1).padStart(2,"0"), M+7, y+15.5, 14, C.brand);
+      this.tag(title,M+24,y+11,14);
+      this.tag(subtitle,M+24,y+19,9.5,C.muted,"left",CW-52,"normal");
+      this.tag(`p. ${page}`,W-M-6,y+15.5,11,C.brand,"right");
+      d.link(M,y,CW,26,{pageNumber:page});
+    });
+    const y=65+this.contents.length*31;
+    if (y<247) {
+      this.tag("SOBRE ESTE ÁLBUM",M,y,9,C.brand);
+      this.tag("Las distancias del itinerario son estimaciones entre paradas. Los importes de los planes",M,y+9,10,C.muted,"left",CW,"normal");
+      this.tag("y los gastos compartidos se muestran por separado para evitar contarlos dos veces.",M,y+15,10,C.muted,"left",CW,"normal");
+    }
+  }
+
+  insights() {
+    const {perDay,photoIndex,ledger} = this.album;
+    const info = analyzeDays(perDay,photoIndex.map((item)=>item.photo));
+    const {mostPhotos,mostSpent,longest,busiest,sums,times} = info;
+    const cards = [
+      mostPhotos && ["MÁS FOTOS",mostPhotos.label,`${mostPhotos.photos} de ${sums.photos} fotos  ·  ${Math.round(100*mostPhotos.photos/sums.photos)} %`],
+      mostSpent && [ledger?"MAYOR GASTO":"MAYOR COSTO PREVISTO",mostSpent.label,money.format(mostSpent.spent)],
+      longest && ["RUTA MÁS LARGA",longest.label,formatKm(longest.km)],
+      busiest && ["MÁS PLANES",busiest.label,`${busiest.plans} de ${sums.plans} planes`],
+    ].filter(Boolean);
+    if (!cards.length && !photoIndex.length) return;
+    const d = this.doc;
+    this.need(21+Math.ceil(cards.length/2)*31);
+    this.y += 6;
+    this.heading("El ritmo del viaje", {size:16});
+    cards.forEach(([label,title,value],i)=>{
+      const x=M+(i%2)*93, y=this.y+Math.floor(i/2)*31;
+      this.fill(P[(i+2)%P.length]);
+      d.roundedRect(x,y,89,27,3,3,"F");
+      this.tag(label,x+5,y+7,8,C.muted);
+      this.tag(title,x+5,y+15,13);
+      this.tag(value,x+5,y+22,9.5,C.ink,"left",78,"normal");
+    });
+    this.y+=Math.ceil(cards.length/2)*31;
+    if (sums.spent) this.text(`${ledger ? "Gasto compartido" : "Costo previsto"} medio por jornada registrada · ${money.format(info.avgSpent)}`,{size:10,color:C.brand,style:"bold"});
+    if (!photoIndex.length) return;
+    this.need(66);
+    this.subheading("¿Cuándo sacamos más fotos?");
+    const labels = ["00 – 06 h","06 – 12 h","12 – 18 h","18 – 24 h"];
+    const max=Math.max(...times,1);
+    for (const [i,n] of times.entries()) {
+      this.tag(labels[i],M,this.y+5,9.5,C.ink);
+      this.fill(C.soft);
+      d.roundedRect(M+30,this.y,CW-49,6,2,2,"F");
+      if (n) {
+        this.fill(BARS[i]);
+        const w=(CW-49)*n/max, r=Math.min(w/2,2);
+        d.roundedRect(M+30,this.y,w,6,r,r,"F");
+      }
+      this.tag(n,W-M,this.y+5,10,C.ink,"right");
+      this.y+=9;
+    }
+    this.text(`${info.located} % de las fotos tienen ubicación. Usamos la hora de la cámara o, si falta, la de subida en Florida.`,{size:9,color:C.muted});
+  }
+
+  memory(r) {
+    this.need(38);
+    this.subheading(`Recuerdo de la noche  ·  ${r.messages} ${r.messages===1?"mensaje":"mensajes"}`);
+    if (r.route) this.text(`${r.route.who} · ${formatKm(r.route.km)} en línea recta entre ${r.route.n} paradas según fotos y gastos.`,{size:10,color:C.brand});
+    if (r.places.length) this.text(`En las fotos · ${r.places.join(" / ")}`,{size:10});
+    for (const q of r.quotes) this.quote({...q,created_by_name:q.name},{x:M,w:CW,color:BARS[2]});
+    this.y+=3;
+  }
+
+  otherNights() {
+    const days=new Set(this.album.chapters.map((c)=>c.day));
+    const rows=this.album.recaps.filter((r)=>!days.has(r.day)).reverse();
+    if (!rows.length) return;
+    this.context="Más noches del viaje";
+    this.page("");
+    this.heading(this.context);
+    for (const r of rows) {
+      this.need(54);
+      this.text(fullDate.format(utc(r.day)),{style:"bold",size:14});
+      this.memory(r);
     }
   }
 
@@ -376,9 +506,9 @@ class Book {
     const tiles = [
       [String(stats.days), stats.days === 1 ? "día con recuerdos" : "días con recuerdos"],
       [String(stats.places), stats.places === 1 ? "lugar en el mapa" : "lugares en el mapa"],
-      [stats.km ? formatKm(stats.km) : "-", stats.kmByRoad ? "por carretera" : "recorridos"],
+      [stats.km ? formatKm(stats.km) : "-", stats.kmByRoad ? "itinerario por carretera" : "itinerario estimado"],
       [String(stats.photos), stats.photosLocated ? `fotos (${stats.photosLocated} con ubicación)` : "fotos"],
-      [money.format(stats.spent), "gasto anotado"],
+      [money.format(stats.spent), "costo de los planes"],
       [stats.foodPlaces ? String(stats.foodPlaces) : "-", stats.foodAverage ? `sitios para comer (media ${stats.foodAverage.toFixed(1).replace(".", ",")}/5)` : "sitios para comer"],
     ];
     const gap = 5;
@@ -387,7 +517,7 @@ class Book {
     tiles.forEach(([value, label], i) => {
       const x = M + (i % 3) * (tw + gap);
       const y = this.y + Math.floor(i / 3) * (th + gap);
-      this.fill(C.soft);
+      this.fill(P[i]);
       this.doc.roundedRect(x, y, tw, th, 3, 3, "F");
       this.doc.setFont("helvetica", "bold");
       this.doc.setFontSize(value.length > 9 ? 14 : 19);
@@ -406,10 +536,10 @@ class Book {
     const facts = [
       highlights.topFood && `Mejor valorado para comer: ${highlights.topFood.title} (${highlights.topFood.rating}/5)`,
       highlights.busiest && `Día con más planes: ${highlights.busiest.title} (${highlights.busiest.activities.length} actividades)`,
-      highlights.longest && `Día de más carretera: ${highlights.longest.title} (${formatKm(highlights.longest.km)})`,
-      highlights.priciest && `Mayor gasto: ${highlights.priciest.title} (${money.format(highlights.priciest.cost)})`,
+      highlights.longest && `Ruta más larga: ${highlights.longest.title} (${formatKm(highlights.longest.km)})`,
+      highlights.priciest && `Plan más caro: ${highlights.priciest.title} (${money.format(highlights.priciest.cost)})`,
       stats.authors.length && `Han aportado: ${stats.authors.join(", ")}`,
-      stats.comments && `${stats.comments} comentarios en las actividades`,
+      stats.comments && `${stats.comments} ${stats.comments===1 ? "comentario" : "comentarios"} en las actividades`,
     ].filter(Boolean);
     if (facts.length) {
       this.subheading("Destacados");
@@ -420,10 +550,6 @@ class Book {
   perPerson() {
     const list = this.album.perPerson;
     if (!list.length) return;
-    this.context = "Por persona";
-    this.page("");
-    this.heading("Por persona", { size: 22 });
-    this.text("Lo que ha aportado cada viajero y cómo van las cuentas.", { size: 10, color: C.muted, gap: 4 });
     const cols = [
       { title: "VIAJERO", x: 0, w: 46 },
       { title: "FOTOS", x: 46, w: 16, align: "right" },
@@ -433,33 +559,11 @@ class Book {
       { title: "PAGÓ", x: 120, w: 30, align: "right" },
       { title: "SALDO", x: 150, w: 32, align: "right" },
     ];
-    const d = this.doc;
-    const header = () => {
-      this.need(8);
-      this.fill(C.soft);
-      d.rect(M, this.y, CW, 6, "F");
-      d.setFont("helvetica", "bold");
-      d.setFontSize(7.8);
-      this.ink(C.muted);
-      for (const col of cols) d.text(col.title, M + col.x + (col.align === "right" ? col.w - 1 : 1), this.y + 4.1, { align: col.align || "left" });
-      this.y += 7;
-    };
-    header();
-    for (const p of list) {
-      if (this.y + 6.2 > LIMIT) {
-        this.page(this.context);
-        header();
-      }
+    const rows = list.map((p) => {
       const sign = p.balance > 0.004 ? "+" : p.balance < -0.004 ? "-" : "";
-      const cells = [p.name, p.photos, p.places, p.comments, p.audios, money.format(p.paid), `${sign}${money.format(Math.abs(p.balance))}`];
-      d.setFont("helvetica", "normal");
-      d.setFontSize(9);
-      this.ink(C.ink);
-      cols.forEach((col, i) => d.text(d.splitTextToSize(latin(String(cells[i])), col.w - 2)[0] ?? "", M + col.x + (col.align === "right" ? col.w - 1 : 1), this.y + 4, { align: col.align || "left" }));
-      this.stroke("#e6ebf2");
-      d.line(M, this.y + 5.6, W - M, this.y + 5.6);
-      this.y += 6.2;
-    }
+      return [p.name,p.photos,p.places,p.comments,p.audios,money.format(p.paid),sign+money.format(Math.abs(p.balance))];
+    });
+    this.table("Por persona","Aportes de cada viajero y balance de gastos compartidos.",cols,rows);
   }
 
   daySummary() {
@@ -468,15 +572,17 @@ class Book {
     const rows = days.map((r) => [r.number ? `Día ${r.number}` : "-", r.label, r.city || "", String(r.plans), String(r.photos), r.km ? formatKm(r.km) : "-", money.format(r.spent || 0)]);
     const sum = (k) => days.reduce((s, r) => s + (r[k] || 0), 0);
     rows.push(["Total", "", "", String(sum("plans")), String(sum("photos")), sum("km") ? formatKm(sum("km")) : "-", money.format(days.reduce((s, r) => s + (r.spent || 0), 0))]);
-    this.table("Día a día", "Un resumen de cada jornada: planes, fotos, kilómetros y gasto.", [
+    this.table("Día a día", this.album.ledger ? "Importes compartidos en Cuentas. Las distancias corresponden al itinerario." : "Importes y distancias previstos en el itinerario.", [
       { title: "DÍA", x: 0, w: 16 },
       { title: "FECHA", x: 16, w: 34 },
       { title: "CIUDAD", x: 50, w: 52 },
       { title: "PLANES", x: 102, w: 18, align: "right" },
       { title: "FOTOS", x: 120, w: 16, align: "right" },
       { title: "KM", x: 136, w: 22, align: "right" },
-      { title: "GASTO", x: 158, w: 24, align: "right" },
-    ], rows);
+      { title: this.album.ledger ? "GASTO" : "PREVISTO", x: 158, w: 24, align: "right" },
+    ], rows, {days});
+    if (this.album.chapters.length) this.text("Tocá la fecha de una jornada para abrir su capítulo.",{size:8.5,color:C.brand});
+    this.insights();
   }
 
   games() {
@@ -513,7 +619,8 @@ class Book {
     if (!list.length) return;
     const d = this.doc;
     this.context = "Premios del viaje";
-    this.page("");
+    if (!this.album.perPerson.length || this.y > 196) this.page("");
+    else this.y+=10;
     this.heading("Premios del viaje", { size: 22 });
     this.text("Datos curiosos calculados automáticamente con todo lo que habéis ido añadiendo.", { size: 10, color: C.muted, gap: 4 });
     const gap = 5;
@@ -523,7 +630,7 @@ class Book {
       if (i % 2 === 0) this.need(ch + gap);
       const x = M + (i % 2) * (cw + gap);
       const y = this.y;
-      this.fill(C.soft);
+      this.fill(P[i%P.length]);
       d.roundedRect(x, y, cw, ch, 3, 3, "F");
       d.addImage(emojiPng(a.emoji), "PNG", x + 4, y + 7.5, 10, 10);
       d.setFont("helvetica", "bold");
@@ -565,7 +672,7 @@ class Book {
       const bw = CW - 40 - 40;
       this.fill(C.soft);
       d.roundedRect(bx, this.y + 0.4, bw, 4, 2, 2, "F");
-      this.fill(r.color);
+      this.fill(CATEGORY_INK.get(r.key) || r.color);
       d.roundedRect(bx, this.y + 0.4, Math.max(3, (r.cents / c.rows[0].cents) * bw), 4, 2, 2, "F");
       d.setFont("helvetica", "bold");
       this.ink(C.ink);
@@ -590,7 +697,7 @@ class Book {
         let x = M;
         for (const k of parts) {
           const w = (CW * (p.cents / max) * p.byCat.get(k.key)) / p.cents;
-          this.fill(k.color);
+          this.fill(CATEGORY_INK.get(k.key) || k.color);
           d.rect(x, this.y + 5.2, w, 3.2, "F");
           x += w;
         }
@@ -645,65 +752,82 @@ class Book {
     }
     this.subheading("Todos los gastos");
     for (const e of l.items) {
-      this.need(7.4);
       d.setFont("helvetica", "normal");
       d.setFontSize(9);
+      const title=d.splitTextToSize(latin(e.title),74);
+      const who=d.splitTextToSize(latin(`pagó ${e.paid_by}, entre ${e.people}`),52);
+      const rowH=3+4*Math.max(title.length,who.length);
+      this.need(rowH);
       this.ink(C.muted);
       d.text(latin(safeFormat(capDay, `${e.day}T00:00:00Z`)), M, this.y + 3.8);
       this.ink(C.ink);
-      d.text(d.splitTextToSize(latin(e.title), 74)[0] ?? "", M + 22, this.y + 3.8);
+      d.text(title, M + 22, this.y + 3.8);
       this.ink(C.muted);
-      d.text(d.splitTextToSize(latin(`pagó ${e.paid_by}, entre ${e.people}`), 52)[0] ?? "", M + 100, this.y + 3.8);
+      d.text(who, M + 100, this.y + 3.8);
       d.setFont("helvetica", "bold");
       this.ink(C.ink);
       d.text(latin(money.format(e.amount)), W - M, this.y + 3.8, { align: "right" });
       this.stroke("#e6ebf2");
-      d.line(M, this.y + 5.4, W - M, this.y + 5.4);
-      this.y += 6.2;
+      this.y+=rowH;
+      d.line(M,this.y-1,W-M,this.y-1);
     }
   }
 
   chapter(c) {
-    this.context = `Día ${c.number} · ${c.title}`;
+    this.context = c.number ? `Día ${c.number} · ${c.title}` : c.title;
     this.page(this.context, true);
+    this.dayPages.set(c.day,this.pageNumber);
     this.y = 0;
-    this.fill(c.color);
+    this.fill(P[((c.number||1)-1)%P.length]);
     this.doc.rect(0, 0, W, 31, "F");
     this.doc.setFont("helvetica", "bold");
     this.doc.setFontSize(9);
-    this.ink("#e8f4fb");
-    this.doc.text(`DÍA ${c.number}`, M, 10.5);
+    this.ink(C.brand);
+    this.doc.text(c.number ? `DÍA ${c.number}` : "FOTOS", M, 10.5);
     this.doc.setFontSize(17);
-    this.ink(C.white);
+    this.ink(C.ink);
     this.doc.text(latin(c.title), M, 19.5);
     if (c.city) {
       this.doc.setFont("helvetica", "normal");
       this.doc.setFontSize(9.5);
-      this.ink("#e8f4fb");
-      this.doc.text(latin(c.city), M, 26.5);
+      this.ink(C.brand);
+      this.tag(c.city,M,26.5,10,C.brand,"left",c.weather ? 68 : CW);
     }
     if (c.weather?.tmax != null) {
       const [emoji, label] = describeWeather(c.weather.code);
       const text = latin(`${formatTemp(c.weather.tmax)} / ${formatTemp(c.weather.tmin)}  ·  ${label}${c.weather.kind === "typical" ? " (media de 5 años)" : ""}`);
       this.doc.setFont("helvetica", "normal");
       this.doc.setFontSize(9);
-      this.ink(C.white);
+      this.ink(C.ink);
       this.doc.text(text, W - M, 26, { align: "right" });
       this.doc.addImage(emojiPng(emoji), "PNG", W - M - this.doc.getTextWidth(text) - 7.5, 21.6, 5.6, 5.6);
     }
-    const facts = [`${c.activities.length} ${c.activities.length === 1 ? "actividad" : "actividades"}`, c.km ? `${formatKm(c.km)}${c.route?.road ? "" : " en línea recta"}` : "", c.cost ? money.format(c.cost) : ""].filter(Boolean);
+    const facts = [`${c.activities.length} ${c.activities.length === 1 ? "actividad" : "actividades"}`, c.km ? `${formatKm(c.km)}${c.route?.road ? "" : " en línea recta"}` : "", c.cost ? money.format(c.cost)+" previstos" : ""].filter(Boolean);
     this.doc.setFont("helvetica", "normal");
     this.doc.setFontSize(9);
     this.doc.text(latin(facts.join("  ·  ")), W - M, 10.5, { align: "right" });
     this.y = 37;
-    if (c.summary) this.text(c.summary, { size: 9.5, style: "italic", color: C.muted, gap: 3 });
-    if (this.maps.get(`day:${c.day}`)) this.mapPicture(`day:${c.day}`);
+    const map = this.maps.get(`day:${c.day}`);
+    if (map && c.activities.length>1) {
+      const top=this.y;
+      const mapW=116, mapH=mapW*520/900;
+      this.doc.addImage(map,"JPEG",W-M-mapW,top,mapW,mapH,undefined,"FAST");
+      this.tag("LA JORNADA", M, top+5, 9, C.brand);
+      this.y+=10;
+      this.text(c.summary, {size:10, w:CW-mapW-6, color:C.muted});
+      this.y=Math.max(this.y,top+mapH)+5;
+    } else {
+      if (c.summary) this.text(c.summary, {size:10,color:C.muted,gap:3});
+      if (map) this.mapPicture(`day:${c.day}`);
+    }
+    const recap=this.album.recaps.find((r)=>r.day===c.day);
+    if (recap) this.memory(recap);
     for (const a of c.activities) this.entry(a, c.color);
     this.wikiBlock(this.wiki.get(c.day));
-    if (c.loosePhotos.length) {
-      this.y += 2;
-      this.subheading("Más fotos del día");
-      this.photoGrid(c.loosePhotos, { cols: 4, boxH: 30 });
+    for (const group of groupPhotos(c.loosePhotos, [])) {
+      this.need(60);
+      this.subheading("Fotos del día · "+group.label);
+      this.photoGrid(group.photos, { cols: 3, boxH: 40 });
     }
   }
 
@@ -711,7 +835,14 @@ class Book {
     const d = this.doc;
     const x0 = M + 11;
     const w = CW - 11;
-    this.need(26);
+    const firstRow = a.photos.length ? 50 : 0;
+    d.setFont("helvetica", "bold");
+    d.setFontSize(11.5);
+    const titleH=d.splitTextToSize(latin(a.title),w).length*6;
+    d.setFont("helvetica", "normal");
+    d.setFontSize(9.5);
+    const noteH=a.notes ? d.splitTextToSize(latin(a.notes),w).length*4.8 : 0;
+    this.need(Math.min(165,16+titleH+noteH+firstRow));
     const top = this.y;
     // insignia: número del lugar en el mapa, o el icono del tipo
     if (a.order) {
@@ -736,7 +867,11 @@ class Book {
     ].filter(Boolean);
     if (parts.length) this.meta(parts, { x: x0, w });
     if (a.notes) this.text(a.notes, { x: x0, w, size: 9.5, color: "#334155", gap: 1.2 });
-    this.photoGrid(a.photos, { x: x0, w, cols: 3, boxH: 36 });
+    if (a.photos.length && this.y+50>LIMIT) {
+      this.page();
+      this.text(a.title, {x:x0,w,size:10,style:"bold"});
+    }
+    this.photoGrid(a.photos, {x:x0,w,cols:3,boxH:36});
     // Un PDF no reproduce audio: se deja constancia de las notas de voz (están en el álbum de la web).
     for (const n of a.audios ?? []) this.text(`Nota de voz de ${n.created_by_name || "alguien"} (${Math.floor(n.seconds / 60)}:${String(n.seconds % 60).padStart(2, "0")})`, { x: x0, w, size: 8.6, style: "italic", color: C.muted, gap: 1.4 });
     if (this.opts.comments) {
@@ -767,11 +902,11 @@ class Book {
   expenses() {
     const e = this.album.expenses;
     if (!e.total) return;
-    this.context = "Gastos";
+    this.context = "Costos previstos";
     this.page("");
-    this.heading("Gastos", { size: 22 });
+    this.heading("Costos previstos", { size: 22 });
     this.text(money.format(e.total), { size: 26, style: "bold", color: C.brand, gap: 0.5 });
-    this.text(`en total${e.daysWithCost > 1 ? `  ·  ${money.format(e.perDay)} de media por día con gastos` : ""}`, { size: 10, color: C.muted, gap: 4 });
+    this.text(`en los planes del itinerario${e.daysWithCost > 1 ? `  ·  ${money.format(e.perDay)} de media por día con gastos` : ""}`, { size: 10, color: C.muted, gap: 4 });
     const bars = (rows, max) => {
       for (const r of rows) {
         this.need(8);
@@ -785,7 +920,7 @@ class Book {
         const bw = CW - 52 - 30;
         this.fill(C.soft);
         d.roundedRect(bx, this.y + 0.4, bw, 4, 2, 2, "F");
-        this.fill(r.color || C.brand);
+        this.fill(BARS[rows.indexOf(r)%BARS.length]);
         d.roundedRect(bx, this.y + 0.4, Math.max(3, (r.total / max) * bw), 4, 2, 2, "F");
         this.ink(C.ink);
         d.setFont("helvetica", "bold");
@@ -799,13 +934,13 @@ class Book {
       this.subheading("Por día");
       bars(e.byDay, Math.max(...e.byDay.map((r) => r.total)));
     }
-    this.subheading("Los mayores gastos");
+    this.subheading("Los planes más caros");
     e.top.forEach((a, i) => {
       this.need(6.5);
       this.doc.setFont("helvetica", "normal");
       this.doc.setFontSize(10);
       this.ink(C.ink);
-      this.doc.text(latin(`${i + 1}.  ${a.title}`), M, this.y + 3.6);
+      this.tag(`${i+1}. ${a.title}`, M, this.y+3.6,10,C.ink,"left",CW-37,"normal");
       this.doc.setFont("helvetica", "bold");
       this.doc.text(latin(money.format(a.cost)), W - M, this.y + 3.6, { align: "right" });
       this.stroke(C.line);
@@ -820,11 +955,22 @@ class Book {
     this.context = "Dónde comimos";
     this.page("");
     this.heading("Dónde comimos", { size: 22 });
-    this.text("Los sitios de comida del viaje, de mejor a peor valorado.", { size: 10, color: C.muted, gap: 4 });
+    const rated=food.filter((f)=>f.rating);
+    const total=food.reduce((a,f)=>a+Number(f.cost||0),0);
+    const facts = [[food.length,"Paradas"], [rated.length ? (rated.reduce((a,f)=>a+f.rating,0)/rated.length).toFixed(1).replace(".",",")+" / 5" : "–","Valoración media"], [total ? money.format(total) : "–","Costo previsto"]];
+    facts.forEach(([value,label],i)=>{
+      const x=M+i*62;
+      this.fill(P[(i+1)%P.length]);
+      this.doc.roundedRect(x,this.y,58,25,3,3,"F");
+      this.tag(value,x+5,this.y+11,15);
+      this.tag(label,x+5,this.y+19,9,C.muted);
+    });
+    this.y+=33;
+    this.subheading("Por valoración");
     food.forEach((f, i) => {
       const d = this.doc;
       const photo = f.photos.find((p) => this.images.get(p.id));
-      const rowH = photo ? 34 : 17;
+      const rowH = photo ? 52 : 23;
       this.need(rowH + 3);
       const top = this.y;
       this.fill(C.soft);
@@ -834,17 +980,18 @@ class Book {
       this.ink(C.brand);
       d.text(String(i + 1), M + 4, top + 5.7, { align: "center" });
       const textX = M + 11;
-      const textW = photo ? CW - 11 - 46 : CW - 11;
+      const textW = photo ? CW - 11 - 72 : CW - 11;
       this.y = top;
       this.text(f.title, { x: textX, w: textW, size: 11.5, style: "bold", gap: 0.3 });
       const parts = [f.dayTitle, f.place && f.place !== f.title ? f.place : "", f.cost != null ? money.format(f.cost) : "", f.rating ? { stars: f.rating } : ""].filter(Boolean);
       this.meta(parts, { x: textX, w: textW });
+      if (photo?.caption) this.text(photo.caption.slice(0,140),{x:textX,w:textW,size:9,style:"italic"});
       if (photo) {
         const img = this.images.get(photo.id);
-        const scale = Math.min(42 / img.w, 30 / img.h);
-        d.addImage(img.data, "JPEG", W - M - 42 + (42 - img.w * scale) / 2, top + (30 - img.h * scale) / 2, img.w * scale, img.h * scale, undefined, "FAST");
+        const scale = Math.min(66 / img.w, 46 / img.h);
+        d.addImage(img.data, "JPEG", W - M - 66 + (66 - img.w * scale) / 2, top + (46 - img.h * scale) / 2, img.w * scale, img.h * scale, undefined, "FAST");
       }
-      this.y = top + rowH;
+      this.y = Math.max(this.y+3,top + rowH);
       this.stroke(C.line);
       d.line(M, this.y - 1.5, W - M, this.y - 1.5);
     });
@@ -860,58 +1007,77 @@ class Book {
   }
 
   // Tablas con los metadatos: lugares y fotos.
-  table(title, intro, columns, rows) {
+  table(title, intro, columns, rows, {join=false,days}={}) {
     if (!rows.length) return;
     this.context = title;
-    this.page("");
-    this.heading(title, { size: 18 });
-    this.text(intro, { size: 9, color: C.muted, gap: 3 });
+    if (join && this.y + 49 + rows.length*9 <= LIMIT) this.y += 12;
+    else this.page("");
+    this.heading(title, { size: 21 });
+    this.text(intro, { size: 10, color: C.muted, gap: 4 });
     const d = this.doc;
     const header = () => {
-      this.need(8);
-      this.fill(C.soft);
-      d.rect(M, this.y, CW, 6, "F");
-      d.setFont("helvetica", "bold");
-      d.setFontSize(7.8);
-      this.ink(C.muted);
-      for (const col of columns) d.text(col.title, M + col.x + 1 + (col.align === "right" ? col.w - 2 : 0), this.y + 4.1, { align: col.align || "left" });
-      this.y += 7;
+      this.fill(this.accent);
+      d.roundedRect(M, this.y, CW, 9, 2, 2, "F");
+      for (const col of columns) this.tag(col.title, M+col.x+(col.align==="right" ? col.w-1.5 : 1.5), this.y+5.6, 7.8, C.ink, col.align, col.w-3);
+      this.y += 10;
     };
     header();
-    for (const row of rows) {
-      if (this.y + 5.2 > LIMIT) {
-        this.page(this.context);
-        header();
+    for (const [i,row] of rows.entries()) {
+      function font() {
+        d.setFont("helvetica", row[0]==="Total" ? "bold" : "normal");
+        d.setFontSize(8.7);
       }
-      d.setFont("helvetica", "normal");
-      d.setFontSize(8);
-      this.ink(C.ink);
-      columns.forEach((col, i) => {
-        const text = d.splitTextToSize(latin(row[i] ?? ""), col.w - 2)[0] ?? "";
-        d.text(text, M + col.x + 1 + (col.align === "right" ? col.w - 2 : 0), this.y + 3.5, { align: col.align || "left" });
-      });
-      this.stroke("#e6ebf2");
-      d.line(M, this.y + 4.9, W - M, this.y + 4.9);
-      this.y += 5.2;
+      font();
+      const cells=columns.map((col,k)=>d.splitTextToSize(latin(row[k]), col.w-3));
+      const lines=Math.max(...cells.map((c)=>c.length),1);
+      if (this.y + 4 + 4*lines > LIMIT) { this.page(); header(); }
+      for (let start=0; start<lines;) {
+        const count=Math.min(lines-start,Math.floor((LIMIT-this.y-4)/4));
+        const h=4+4*count;
+        if (i%2===0 || row[0]==="Total") {
+          this.fill(row[0]==="Total" ? this.accent : C.soft);
+          d.rect(M,this.y,CW,h,"F");
+        }
+        font();
+        this.ink(C.ink);
+        columns.forEach((col,k)=>{
+          const x=M+col.x+(col.align==="right"?col.w-1.5:1.5);
+          cells[k].slice(start,start+count).forEach((line,j)=>d.text(line,x,this.y+5+j*4,{align:col.align || "left"}));
+        });
+        if (days?.[i] && !start) this.dayLinks.set(days[i].day,{page:this.pageNumber,y:this.y,h});
+        this.y+=h;
+        start+=count;
+        if(start<lines) { this.page(); header(); }
+      }
     }
   }
 
-  // Encabezado y pie de todas las páginas menos la portada y las que llevan banda de color.
   chrome() {
     const d = this.doc;
     const total = d.getNumberOfPages();
-    const title = latin(this.album.trip.name);
-    for (let i = 2; i <= total; i++) {
+    for (const [day,link] of this.dayLinks) {
+      const pageNumber=this.dayPages.get(day);
+      if (!pageNumber) continue;
+      d.setPage(link.page);
+      d.link(M,link.y,CW,link.h,{pageNumber});
+    }
+    for (let i=2; i<=total; i++) {
       d.setPage(i);
       const label = this.labels.get(i);
-      d.setFont("helvetica", "normal");
-      d.setFontSize(7.8);
-      this.ink("#8a98ad");
-      if (label && !label.banded && label.text) d.text(latin(label.text), W - M, 9, { align: "right" });
+      if (!label.banded) {
+        this.fill(label.accent);
+        d.rect(0,0,W,3,"F");
+        this.tag(label.section.toUpperCase(),M,11,8,C.brand);
+        if (label.text) this.tag(label.text,W-M,11,8,C.muted,"right",100);
+      }
       this.stroke(C.line);
-      d.line(M, H - 13, W - M, H - 13);
-      d.text(title, M, H - 8.5);
-      d.text(`${i} / ${total}`, W - M, H - 8.5, { align: "right" });
+      d.line(M,H-14,W-M,H-14);
+      this.tag(this.album.trip.name,M,H-8,8,C.muted,"left",75,"normal");
+      if (i>2) {
+        this.tag("Volver al índice",W/2,H-8,8.5,C.brand,"center");
+        d.link(W/2-20,H-14,40,13,{pageNumber:2});
+      }
+      this.tag(`${i} / ${total}`,W-M,H-8,8.5,C.ink,"right");
     }
   }
 }
@@ -952,7 +1118,7 @@ function chooseDelivery(name, blob, pages) {
   });
 }
 
-export async function exportAlbumPdf({ share = false, onProgress = (text) => toast(text, 240000) } = {}) {
+export async function exportAlbumPdf({ share = false, includeMemories = false, onProgress = (text) => toast(text, 240000) } = {}) {
   const opts = { maps: settings.pdfMaps, comments: settings.pdfComments, wiki: settings.pdfWiki, appendix: settings.pdfAppendix, quality: settings.pdfQuality };
 
   // 0. Tiempo y ciudad de cada día (suelen estar ya guardados en el navegador).
@@ -975,8 +1141,10 @@ export async function exportAlbumPdf({ share = false, onProgress = (text) => toa
     onProgress("Calculando las rutas…");
     await Promise.all(routePlan().map((item) => fetchRoadRoute(item.points)));
   }
+  if (includeMemories && !await loadMemories(true)) throw new Error("No se pudieron verificar las frases del grupo. Reintentá con conexión o desactivá los recuerdos del chat.");
   const album = buildAlbum();
-  if (album.isEmpty) throw new Error("Todavía no hay nada que poner en el álbum.");
+  album.recaps = includeMemories ? memories().map((row)=>nightlyStory(row, {...state, comments: []})) : [];
+  if (album.isEmpty && !album.recaps.length) throw new Error("Todavía no hay nada que poner en el álbum.");
   const jsPDF = await loadJsPdf();
 
   // 1. mapas
@@ -1052,18 +1220,26 @@ export async function exportAlbumPdf({ share = false, onProgress = (text) => toa
   const book = new Book(jsPDF, album, maps, images, { opts, wiki });
   book.gameImages = gameImages;
   book.cover(coverCanvas(coverImages));
-  book.statsPage();
-  book.awards();
-  book.perPerson();
-  book.daySummary();
-  for (const c of album.chapters) book.chapter(c);
-  book.expenses();
-  book.categories();
-  book.ledger();
-  book.food();
-  book.games();
-  book.orphans();
-  if (opts.appendix) {
+  book.page(""); // El índice se completa al conocer la página de inicio de cada sección.
+  book.section("El viaje en cifras", "Mapa, datos del grupo y momentos destacados", () => book.statsPage());
+  book.section("Día a día", "Comparación de jornadas, gastos y horarios de las fotos", () => book.daySummary());
+  book.section("Nuestro diario", "Planes, lugares y fotos en orden cronológico", () => {
+    for (const c of album.chapters) book.chapter(c);
+    book.otherNights();
+    book.orphans();
+  });
+  book.section("A la mesa", "Dónde comimos y qué nos gustó", () => book.food());
+  book.section("Las cuentas", "Costos previstos, gastos por categoría y saldos", () => {
+    book.expenses();
+    book.categories();
+    book.ledger();
+  });
+  book.section("Los viajeros", "Aportes, premios y juegos del grupo", () => {
+    book.perPerson();
+    book.awards();
+    book.games();
+  });
+  if (opts.appendix) book.section("Guía de consulta", "Lugares, coordenadas e índice de fotos", () => {
     const placeRows = album.placeIndex.map((s, i) => [String(i + 1), s.dayTitle, s.start_time?.slice(0, 5) ?? "", s.title, coords(s)]);
     book.table("Lugares y coordenadas", "Todos los lugares con ubicación, en orden cronológico.", [
       { title: "N.º", x: 0, w: 10 },
@@ -1079,16 +1255,18 @@ export async function exportAlbumPdf({ share = false, onProgress = (text) => toa
       { title: "AUTOR", x: 46, w: 28 },
       { title: "CERCA DE", x: 74, w: 62 },
       { title: "LATITUD, LONGITUD", x: 136, w: 46 },
-    ], photoRows);
-  }
+    ], photoRows, {join:placeRows.length>0});
+  });
+  book.contentsPage();
   book.chrome();
 
   const { trip } = album;
+  const destination=trip.destination==="Destino por definir" ? [...new Set(album.perDay.map((r)=>r.city).filter(Boolean))].join(", ") : trip.destination;
   book.doc.setProperties({
     title: latin(`${trip.name} - Álbum del viaje`),
-    subject: latin(trip.destination || "Álbum del viaje"),
+    subject: latin(destination || "Álbum del viaje"),
     author: latin(album.stats.authors.join(", ") || "Viaje colaborativo"),
-    keywords: latin(["viaje", "álbum", trip.destination].filter(Boolean).join(", ")),
+    keywords: latin(["viaje", "álbum", destination].filter(Boolean).join(", ")),
     creator: "Viaje colaborativo",
   });
   const pages = book.doc.getNumberOfPages();

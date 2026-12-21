@@ -33,7 +33,10 @@ export const PARTS = [
   ["juego_mesa", "Juegos de mesa en línea", "board_matches", null, "jugar ajedrez, damas, reversi, cuatro en línea y backgammon contra otro viajero o en equipo"],
   ["juego_imperio", "Imperio en línea", "imperio_matches", null, "jugar «Imperio» en línea con otros viajeros, en equipo o unos contra otros"],
   ["juego_imperio_mapas", "Mapas nuevos de Imperio", "imperio_matches", "ruleset", "crear salas en Arabia, Arena, Migraciones, Selva negra y Costa oceánica"],
+  ["chat_comunidad", "Chat de la familia", "chat_media", null, "fijar y editar mensajes, mencionar, ver lecturas y compartir stickers, GIFs e historias"],
+  ["chat_viaje", "Viaje desde el chat", "travel_recaps", null, "enviar álbumes y videomensajes, compartir ubicación temporal y preparar recuerdos cada noche"],
   ["ia", "Ayudas de IA", "ia_usage", null, "el asistente, los pies de foto y traducir (necesita además la clave de la IA: Ajustes → IA)"],
+  ["fn_klipy", "Catálogo de KLIPY", null, null, "buscar y enviar GIFs, stickers, memes y emojis de KLIPY", false, "klipy?status=1", "Creá la función klipy en Supabase con Verify JWT desactivado. Guardá KLIPY_API_KEY en Secrets.", "supabase/functions/klipy/index.ts"],
   ["fn_ia", "Función de la IA", null, null, "responder al asistente, los pies de foto y las traducciones", false, "ia?status=1", "Falta desplegar la función `ia`: Supabase → Edge Functions → Deploy a new function → Via Editor, nombre `ia`, con «Verify JWT» desactivado (el código se copia con el botón de abajo)", "supabase/functions/ia/index.ts"],
   ["encuentro", "Punto de encuentro", "meetups", null, "fijar un punto en el mapa para juntaros", true],
 ];
@@ -52,6 +55,11 @@ async function probeFunction(spec) {
   try {
     const response = await fetch(`${config.supabase.url}/functions/v1/${spec}`);
     if (response.status === 404) return "missing";
+    if (spec.startsWith("klipy?")) {
+      if (!response.ok) return "unknown";
+      const info = await response.json();
+      if (!info.configured) return ["missing","Falta KLIPY_API_KEY en Edge Functions → Secrets de Supabase. Obtené tu clave en partner.klipy.com."];
+    }
     // La función `ia` (?status=1) dice si tiene guardada la clave de la IA: desplegada sin clave no sirve de nada.
     if (spec.startsWith("ia?") && response.ok) {
       const data = await response.json().catch(() => null);

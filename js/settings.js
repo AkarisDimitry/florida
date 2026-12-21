@@ -2,6 +2,7 @@
 import { read, persist } from "./state.js";
 
 const DEFAULTS = {
+  home: "map", // pantalla inicial, solo si no se sigue un enlace directo
   distance: "km", // km | mi
   temperature: "c", // c | f
   theme: "auto", // auto | light | dark

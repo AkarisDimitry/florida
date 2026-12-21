@@ -18,7 +18,7 @@ function eventLine(social) {
   return [when, social.place].filter(Boolean).join(" · ");
 }
 
-export function socialHtml(message, time) {
+export function socialHtml(message, time, options = "") {
   const mine = message.user_id === me(), data = message.social;
   const isPoll = message.kind === "encuesta";
   const answers = Object.values(data.answers || {});
@@ -31,7 +31,7 @@ export function socialHtml(message, time) {
     : `Respuestas ${answers.length}/${Object.keys(data.people).length}`;
   const context = eventLine(data);
   return `<article class="chat-social ${isPoll ? "poll" : "invite"}" data-mid="${id}" tabindex="-1">
-    <header><small>${isPoll ? "Encuesta" : "Invitación"} · ${mine ? "Tú" : esc(message.name)}</small>
+    <header>${options}<small>${isPoll ? "Encuesta" : "Invitación"} · ${mine ? "Tú" : esc(message.name)}</small>
       <strong>${esc(message.body)}</strong>${context ? `<p>${esc(context)}</p>` : ""}</header>
     <div class="chat-social-options">${data.choices.map((label, choice) => {
       const votes = answers.filter((answer) => answer.choice === choice);

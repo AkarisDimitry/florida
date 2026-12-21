@@ -251,7 +251,7 @@ async function supabaseStore(onChange, onPeople) {
     async signOut() {
       await sb.auth.signOut();
     },
-    async load() {
+    async load(onMember) {
       // Sin conexión no se espera a la red (con el token caducado el cliente reintentaría ~30 s): se usa la última copia (app.js).
       if (navigator.onLine === false) throw new TypeError("Failed to fetch: sin conexión");
       const member = check(await sb.rpc("is_member"));
@@ -263,7 +263,8 @@ async function supabaseStore(onChange, onPeople) {
         subscribeOptional();
         return { ...none, member: false, access: !mine.missing, myRequest: mine.data?.[0] ?? null };
       }
-      const [activities, comments, rows, live, presence, expenses, checklist, audioRows] = await Promise.all([
+      onMember?.();
+      const [activities, comments, rows, live, presence, expenses, checklist, audioRows, isAdmin] = await Promise.all([
         sb.from("activities").select("*").then(check),
         sb.from("comments").select("*").order("created_at").then(check),
         sb.from("photos").select("*").order("created_at", { ascending: false }).then(check),
@@ -272,9 +273,9 @@ async function supabaseStore(onChange, onPeople) {
         optional("expenses", "created_at"),
         optional("checklist_items", "created_at"),
         optional("audios", "created_at"),
+        sb.rpc("is_admin").then(({ data, error }) => !error && data === true, () => false),
       ]);
       // Solo los administradores consultan (y escuchan) las solicitudes de acceso.
-      const isAdmin = await sb.rpc("is_admin").then(({ data, error }) => !error && data === true, () => false);
       const asked = isAdmin ? await optional("access_requests", "created_at") : { data: [], missing: false, failed: false };
       available.access = isAdmin && !asked.missing && !asked.failed;
       available.live = !live.missing && !live.failed;
@@ -465,6 +466,7 @@ async function supabaseStore(onChange, onPeople) {
     sessionUser.then((user) => user && (store.user = user), () => {});
   } else store.user = first === slow ? await sessionUser : first;
   sb.auth.onAuthStateChange((event, session) => {
+    if (event === "INITIAL_SESSION" && store.user?.id === session?.user?.id) return; // app.js ya carga esta sesión
     if (!session && event !== "SIGNED_OUT" && staleStart) return;
     if (session || event === "SIGNED_OUT") staleStart = false;
     if (store.user?.id !== session?.user?.id) {

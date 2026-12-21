@@ -1,4 +1,4 @@
-// Controlador del mapa (MapLibre GL, cargado por <script> desde index.html).
+// Controlador del mapa (MapLibre GL, cargado cuando se necesita desde maplibre.js).
 // app.js le pasa los datos con update(); este módulo no conoce el estado de la app.
 import { bindPhoto } from "./fotos-cache.js";
 import { config } from "./config.js";

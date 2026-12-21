@@ -41,8 +41,10 @@ function countdown() {
 
 export function renderHeader() {
   document.title = trip.name;
-  $("#trip-name").textContent = trip.name;
-  $("#trip-sub").textContent = [trip.destination, countdown()].filter(Boolean).join(" · ");
+  const chat = state.view === "chat" && ctx.store?.mode === "supabase" && ctx.store.user && state.member;
+  $("#trip-name").textContent = chat ? "Chat del viaje" : trip.name;
+  $("#trip-sub").textContent = chat ? trip.name : [trip.destination, countdown()].filter(Boolean).join(" · ");
+  $("#chat-search-open").hidden = !chat;
   const name = getName();
   $("#session-btn").textContent = (name || ctx.store?.user?.email || "?").charAt(0).toUpperCase();
   $("#session-btn").title = name || ctx.store?.user?.email || "Entrar";

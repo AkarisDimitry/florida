@@ -7,7 +7,7 @@
 const LOCK_PX = 10; // cuánto hay que moverse para decidir si es un arrastre horizontal
 const TRIGGER_PX = 64; // cuánto hay que arrastrar (con el dedo) para que cuente como «responder»
 const MAX_SHIFT = 72; // lo máximo que se desplaza el mensaje
-const NOT_FROM = "audio, input, textarea, select, a, [data-chat=goto], [data-emoji-pick]"; // arrastrar desde aquí no responde
+const NOT_FROM = ".trip-position, audio, input, textarea, select, a, [data-chat=goto], [data-emoji-pick]"; // arrastrar desde aquí no responde
 
 const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 

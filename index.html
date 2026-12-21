@@ -33,33 +33,26 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="modulepreload" href="js/app.js">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/juegos.css">
   <link rel="stylesheet" href="css/bateria.css">
   <link rel="stylesheet" href="css/ubicar.css">
-  <link rel="stylesheet" href="css/juego-batalla.css">
-  <link rel="stylesheet" href="css/juego-bolsa.css">
-  <link rel="stylesheet" href="css/juego-bingo.css">
-  <link rel="stylesheet" href="css/juego-dibujos.css">
-  <link rel="stylesheet" href="css/juego-turno.css">
-  <link rel="stylesheet" href="css/juego-mesa.css">
-  <link rel="stylesheet" href="css/juego-imperio.css">
   <link rel="stylesheet" href="css/cola.css">
   <link rel="stylesheet" href="css/categorias.css">
   <link rel="stylesheet" href="css/encuentro.css">
   <link rel="stylesheet" href="css/avisos.css">
   <link rel="stylesheet" href="css/chat.css">
+  <link rel="stylesheet" href="css/viaje.css">
   <link rel="stylesheet" href="css/actualizar.css">
   <link rel="stylesheet" href="css/reacciones.css">
   <link rel="stylesheet" href="css/ia.css">
   <link rel="stylesheet" href="css/estado.css">
   <link rel="stylesheet" href="css/entrenos.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body data-view="map">
-  <script>document.body.dataset.view = { "#plan": "plan", "#gastos": "plan", "#cuentas": "plan", "#maleta": "plan", "#comida": "plan", "#fotos": "photos", "#chat": "chat", "#juegos": "games", "#album": "album" }[location.hash] || "map";</script>
+  <script>document.body.dataset.view = { "#plan": "plan", "#gastos": "plan", "#cuentas": "plan", "#maleta": "plan", "#comida": "plan", "#fotos": "photos", "#chat": "chat", "#juegos": "games", "#album": "album" }[location.hash.split("?")[0]] || "map";</script>
   <header class="appbar">
     <div class="appbar-title">
       <h1 id="trip-name"></h1>
@@ -69,6 +62,7 @@
       <button type="button" id="cola-chip" class="cola-chip" hidden aria-label="Fotos esperando señal"><span class="cola-chip-ico" aria-hidden="true">⏳</span><span class="cola-chip-n">0</span></button>
       <button type="button" id="live-chip" class="live-chip" hidden aria-label="Estás compartiendo tu ubicación. Pulsa para dejar de compartir"><span class="live-dot"></span>En vivo</button>
       <button type="button" id="people-btn" class="people-btn" hidden aria-label="Viajeros: quién está en línea" title="Viajeros: quién está en línea"><span class="online-dot" aria-hidden="true"></span><span class="people-ico" aria-hidden="true"></span><span id="people-count">0</span><span class="lbl">en línea</span></button>
+      <button type="button" id="chat-search-open" class="icon-btn" aria-label="Buscar en el chat" title="Buscar en el chat" hidden></button>
       <button type="button" id="data-btn" class="icon-btn" aria-label="Datos y móvil" title="Datos y móvil"></button>
       <button type="button" id="session-btn" class="avatar" aria-label="Perfil">?</button>
     </div>
@@ -117,8 +111,8 @@
   <nav class="tabbar" id="tabbar" aria-label="Secciones">
     <button type="button" class="tab" data-view="map"></button>
     <button type="button" class="tab" data-view="plan"></button>
-    <button type="button" class="tab" data-view="photos"></button>
     <button type="button" class="tab" data-view="chat"></button>
+    <button type="button" class="tab" data-view="photos"></button>
     <button type="button" class="tab" data-view="more"></button>
   </nav>
 
@@ -317,7 +311,10 @@
       <button type="button" class="icon-btn" data-close aria-label="Cerrar" data-icon="x"></button>
     </div>
     <section>
-      <h3>Apariencia</h3>
+      <h3>Inicio y apariencia</h3>
+      <label class="setting" for="home-view"><span>Al abrir la app</span>
+        <select id="home-view"><option value="map">Mapa</option><option value="plan">Plan</option><option value="chat">Chat</option><option value="photos">Fotos</option><option value="more">Más</option></select>
+      </label>
       <div class="setting"><span>Tema</span>
         <div class="segmented" data-setting="theme"><button type="button" data-value="auto">Automático</button><button type="button" data-value="light">Claro</button><button type="button" data-value="dark">Oscuro</button></div></div>
       <div class="setting"><span>Color</span>
@@ -363,9 +360,10 @@
         <h2>Descargar el álbum</h2>
         <button type="button" class="icon-btn" data-close aria-label="Cerrar" data-icon="x"></button>
       </div>
-      <p class="hint">Se genera en tu dispositivo con lo que hay ahora mismo en el viaje. Elige qué incluir:</p>
+      <p class="hint">Incluye una portada, un índice interactivo, gráficos y un diario por fechas. Se genera en tu dispositivo.</p>
       <label class="switch"><input type="checkbox" name="pdfMaps"><span>Mapas del recorrido y de cada día</span></label>
       <label class="switch"><input type="checkbox" name="pdfComments"><span>Comentarios</span></label>
+      <label class="switch"><input type="checkbox" name="pdfMemories"><span>Recuerdos con frases del chat y nombres de los viajeros</span></label>
       <label class="switch"><input type="checkbox" name="pdfWiki"><span>Curiosidades de los alrededores (Wikipedia)</span></label>
       <label class="switch"><input type="checkbox" name="pdfAppendix"><span>Anexos con lugares y coordenadas</span></label>
       <label>Calidad de las fotos

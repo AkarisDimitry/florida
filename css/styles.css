@@ -185,13 +185,19 @@ body[data-view="gate"] .tabbar { display: none; }
   font-size: 0.72rem; font-weight: 650; color: var(--muted); transition: color 0.25s;
 }
 .tab .ico { transition: transform 0.4s var(--spring); }
-/* Con cinco pestañas, en pantallas estrechas se usan los nombres cortos («Plan» en vez de «Itinerario»). */
-.tab .short { display: none; }
-@media (max-width: 439px) {
-  .tab .full:not(:only-child) { display: none; }
-  .tab .short { display: inline; }
-  .tab { font-size: 0.7rem; }
+/* Chat queda en el centro tanto en la barra inferior como en la lateral. */
+.tab[data-view="chat"] { color: var(--accent); font-weight: 800; }
+.tab-chat-icon {
+  display: grid; place-items: center; width: 46px; height: 46px; flex: none;
+  margin-top: -15px; border-radius: 50%; color: var(--accent-ink); background: var(--grad);
+  box-shadow: 0 0 0 3px var(--surface), 0 4px 12px var(--accent-glow);
 }
+.tab[data-view="chat"] .tab-badge { top: -9px; left: calc(50% + 10px); }
+@media (min-width: 1000px), (orientation: landscape) and (max-height: 520px) {
+  .tab-chat-icon { width: 38px; height: 38px; margin-top: 0; }
+  .tab[data-view="chat"] .tab-badge { top: 0; }
+}
+#home-view { width: 100%; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); padding-inline: 10px; background: var(--surface-2); color: inherit; font: inherit; }
 /* Insignia de mensajes sin leer del Chat */
 .tab-badge {
   position: absolute; top: 4px; left: calc(50% + 5px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;

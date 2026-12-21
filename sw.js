@@ -1,7 +1,7 @@
 // Service worker: permite instalar la web como app y abrir el itinerario sin conexión.
 // Los archivos propios se piden primero a la red (así las actualizaciones llegan enseguida) y, si no
 // hay cobertura, se sirven de la copia guardada. Supabase, mapas, rutas y búsquedas van siempre a la red.
-const VERSION = "v22";
+const VERSION = "v26";
 const SHELL = `viaje-shell-${VERSION}`;
 const CDN = `viaje-cdn-${VERSION}`;
 const SHARE = "viaje-compartido"; // fotos recibidas desde la galería del móvil, a la espera de subirse
@@ -24,7 +24,9 @@ const SHELL_FILES = [
   "css/juego-imperio.css", "js/juegos/imperio.js", "js/juegos/imperio-red.js", "js/juegos/imperio-datos.js", "js/juegos/imperio-mundo.js",
   "js/juegos/imperio-ia.js", "js/juegos/imperio-worker.js", "js/juegos/imperio-vista.js", "js/juegos/imperio-partida.js", "js/juegos/imperio-ordenes.js",
   "js/juegos/imperio-motor.wasm", "js/juegos/imperio-macro.js", "js/juegos/imperio-plan.js", "js/juegos/imperio-mar.js", "js/juegos/imperio-estrategia.js", "js/juegos/imperio-autoplay.js", "js/juegos/imperio-hex.js", "js/juegos/imperio-mapas.js", "img/imperio-sprites-v6.webp", "img/imperio-terreno.webp", "img/imperio-cards-v4.webp", // Imperio
-  "js/chat-social.js",
+  "js/chat-viaje.js", "js/chat-mapa.js", "js/memorias.js", "js/viaje-auto.js", "css/viaje.css",
+  "js/chat-live.js", "js/chat-media.js", "js/chat-klipy.js", "js/chat-voice.js", "img/chat-amor.gif", "img/chat-sol.gif", "img/chat-vuelo.gif", "img/chat-fiesta.gif",
+  "js/chat-social.js", "js/chat-local.js", "js/chat-panel.js", "js/maplibre.js", "img/chat-viaje.svg",
   "css/cola.css", "js/cola.js", "js/formatos.js", "js/fotoloc.js", // cola de fotos sin conexión, formatos de foto y ubicación de las fotos
   "css/encuentro.css", "js/encuentro.js", // punto de encuentro
   "css/ia.css", "js/ia.js", "js/ia-contexto.js", "js/ia-dialogos.js", // ayudas de IA (✨)
@@ -50,6 +52,14 @@ self.addEventListener("activate", (event) => {
       .then((keys) => Promise.all(keys.filter((key) => /^viaje-(shell|cdn)-/.test(key) && key !== SHELL && key !== CDN).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
+});
+
+// En la primera visita el cliente ya ha importado Supabase antes de instalar el worker.
+// Guardar también sus dependencias públicas para poder arrancar sin red en la siguiente apertura.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "cache-modules" || !Array.isArray(event.data.urls)) return;
+  const urls = event.data.urls.filter((url) => typeof url === "string" && /^https:\/\/cdn\.jsdelivr\.net\/npm\/[^?#]+\/\+esm$/.test(url));
+  event.waitUntil(Promise.allSettled(urls.slice(0, 50).map((url) => cacheFirst(new Request(url, { credentials: "omit" })))));
 });
 
 self.addEventListener("fetch", (event) => {
@@ -106,7 +116,7 @@ async function cacheFirst(request) {
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (response.ok || response.type === "opaque") cache.put(request, response.clone()).catch(() => {});
+  if (response.ok || response.type === "opaque") await cache.put(request, response.clone()).catch(() => {});
   return response;
 }
 
@@ -130,6 +140,12 @@ async function handlePush(event) {
     front.postMessage({ type: "push", ...data });
     if (!IOS) return;
   }
+  const chat = data.kind === "chat", social = chat && data.tag?.startsWith("chat-social-");
+  const message = /^(?:respuesta|alerta)-([a-f\d-]{36})$/i.exec(data.tag || "")?.[1];
+  const url = message ? `#chat?m=${message}` : data.url || "#mapa";
+  const actions = chat ? social ? [{ action: "ver", title: "Participar" }] :
+    [{ action: "responder", title: "Responder" }, { action: "ver", title: "Ver chat" }] :
+    urgent ? [{ action: "ver", title: "Ver alerta" }] : [];
   await self.registration.showNotification(data.title || "Nuestro viaje", {
     body: data.body || "",
     icon: "icons/icon-192.png",
@@ -138,11 +154,11 @@ async function handlePush(event) {
     tag: data.tag || data.id || "aviso", // renotify exige una etiqueta
     renotify: true,
     timestamp: data.ts || Date.now(),
-    data: { url: data.url || "#mapa", id: data.id || null, kind: data.kind || null },
+    data: { url, id: data.id || null, kind: data.kind || null },
     vibrate: urgent ? [300, 120, 300, 120, 600] : [180, 80, 180],
     silent: false,
     requireInteraction: urgent,
-    actions: urgent ? [{ action: "ver", title: "Ver" }] : [],
+    actions,
     lang: "es",
   });
 }
@@ -151,7 +167,8 @@ self.addEventListener("push", (event) => event.waitUntil(handlePush(event)));
 // Tocar la notificación: se enfoca la web que ya esté abierta y se la lleva al sitio del aviso, o se abre una nueva.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "#mapa";
+  const target = event.notification.data?.url || "#mapa";
+  const url = event.action === "responder" ? target + (target.includes("?") ? "&" : "?") + "compose=1" : target;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

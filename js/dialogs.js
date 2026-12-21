@@ -1,4 +1,5 @@
 // Diálogos: actividad (con búsqueda de lugar y ubicación), perfil, visor de fotos y panel de datos.
+import { memories } from "./memorias.js";
 import { bindPhoto } from "./fotos-cache.js";
 import { config } from "./config.js";
 import { state, ctx } from "./state.js";
@@ -38,7 +39,7 @@ export function openProfile() {
   $("#profile-hint").textContent = needsEmail
     ? "Te enviaremos un enlace al correo; ábrelo en este mismo dispositivo."
     : signedIn
-      ? `Has entrado como ${ctx.store.user.email}. La sesión se queda guardada en este dispositivo: no hace falta volver a entrar.`
+      ? `Has entrado como ${ctx.store.user.email}. Al cerrar sesión se borran de este dispositivo los mensajes guardados, borradores y envíos pendientes del chat.`
       : "Tu nombre aparece junto a lo que añades y comentas.";
   $("#profile-submit").textContent = needsEmail ? "Enviar enlace" : "Guardar";
   profileDialog.showModal();
@@ -94,13 +95,14 @@ async function suggestPlaceName(lat, lng) {
   }
 }
 
-export function openActivity({ id, day, category, lat, lng, title, place, notes, searchQuery } = {}) {
+export function openActivity({ id, day, start_time, category, lat, lng, title, place, notes, searchQuery, fromChat=false } = {}) {
   if (!requireName()) return;
   const a = state.activities.find((x) => x.id === id);
   state.editingId = a?.id ?? null;
   $("#activity-title").textContent = a ? "Editar actividad" : "Nueva actividad";
   activityForm.reset();
-  fillForm({ ...(a ?? {}), day: a?.day ?? day ?? defaultDay(), category: a?.category ?? category ?? "otro", lat: a?.lat ?? lat, lng: a?.lng ?? lng, title: a?.title ?? title, place: a?.place ?? place, notes: a?.notes ?? notes });
+  activityForm.dataset.chat = String(fromChat);
+  fillForm({ ...(a ?? {}), start_time: a?.start_time ?? start_time, day: a?.day ?? day ?? defaultDay(), category: a?.category ?? category ?? "otro", lat: a?.lat ?? lat, lng: a?.lng ?? lng, title: a?.title ?? title, place: a?.place ?? place, notes: a?.notes ?? notes });
   resetActivityDraft(a?.id ?? null);
   activityDialog.showModal();
   if (!a && Number.isFinite(lat) && !place) suggestPlaceName(lat, lng);
@@ -211,6 +213,7 @@ function bindActivityDialog() {
         hideToast(); // quita el aviso «Subiendo foto…»
         activityDialog.close();
         await ctx.actions.refresh();
+        if (activityForm.dataset.chat==="true" && !failed) toast("Plan guardado en el itinerario.",2400);
         if (failed) toast(`La actividad se guardó, pero ${failed === 1 ? "un adjunto no se pudo subir" : `${failed} adjuntos no se pudieron subir`}${reason ? ` (${reason})` : ""}. Ábrela para volver a intentarlo.`, 10000);
       } finally {
         savingActivity = false;
@@ -247,8 +250,16 @@ function renderLightboxThread(id) {
 const captionForm = $("#lb-caption-form");
 let captionFor = null;
 
-export function showPhoto(id) {
-  const photos = photosNewestFirst();
+let tripIds=null;
+function viewerPhotos() {
+  if (!tripIds) return photosNewestFirst();
+  const byId=new Map(photosNewestFirst().map((p)=>[p.id,p]));
+  return tripIds.map((id)=>byId.get(id)).filter(Boolean);
+}
+export function showPhoto(id,ids) {
+  if (Array.isArray(ids)) tripIds=ids;
+  else if (!lightbox.open || !tripIds?.includes(id)) tripIds=null;
+  const photos = viewerPhotos();
   const i = photos.findIndex((p) => p.id === id);
   if (i < 0) {
     if (lightbox.open) lightbox.close();
@@ -298,7 +309,7 @@ export function refreshLightbox() {
 }
 
 function stepPhoto(delta) {
-  const photos = photosNewestFirst();
+  const photos = viewerPhotos();
   const next = photos[photos.findIndex((p) => p.id === state.lightboxId) + delta];
   if (next) showPhoto(next.id);
 }
@@ -371,6 +382,7 @@ function bindLightbox() {
   });
   // Al cerrar el visor se para el audio que sonara y se cancela la grabación (si no, seguiría con el visor ya oculto).
   lightbox.addEventListener("close", () => {
+    tripIds=null;
     cancelRecordings();
     for (const audio of lightbox.querySelectorAll("audio")) audio.pause();
   });
@@ -422,6 +434,7 @@ function syncSettings() {
 
 export function openSettings() {
   syncSettings();
+  $("#home-view").value = settings.home;
   $("#live-section").hidden = ctx.store?.mode !== "supabase";
   $("#live-toggle").checked = Boolean(state.sharing);
   $("#photo-loc-toggle").checked = settings.locatePhotos !== false;
@@ -431,6 +444,8 @@ export function openSettings() {
 
 export function openPdfOptions() {
   for (const name of ["pdfMaps", "pdfComments", "pdfWiki", "pdfAppendix"]) pdfForm.elements[name].checked = settings[name];
+  pdfForm.elements.pdfMemories.closest("label").hidden = !memories().length;
+  pdfForm.elements.pdfMemories.checked = false; // consentimiento en cada exportación
   pdfForm.elements.pdfQuality.value = settings.pdfQuality;
   const canShareFiles = typeof navigator.canShare === "function" && navigator.canShare({ files: [new File(["x"], "album.pdf", { type: "application/pdf" })] });
   $("#pdf-share").hidden = !canShareFiles;
@@ -438,7 +453,7 @@ export function openPdfOptions() {
 }
 
 function bindSettings() {
-  $("#settings-btn").innerHTML = `<span class="list-ico">${icon("layers", 20)}</span><span class="list-text"><strong>Ajustes</strong><small>Tema, unidades (km o millas, °C o °F), animaciones, ubicación en vivo</small></span>`;
+  $("#settings-btn").innerHTML = `<span class="list-ico">${icon("layers", 20)}</span><span class="list-text"><strong>Ajustes</strong><small>Pantalla de inicio, tema, unidades y ubicación en vivo</small></span>`;
   $("#settings-btn").addEventListener("click", () => {
     dataDialog.close();
     openSettings();
@@ -449,6 +464,7 @@ function bindSettings() {
     setSetting(button.closest("[data-setting]").dataset.setting, button.dataset.value);
     syncSettings();
   });
+  $("#home-view").addEventListener("change", (event) => setSetting("home", event.target.value));
   $("#photo-loc-toggle").addEventListener("change", (event) => setSetting("locatePhotos", event.target.checked)); // fotos sin GPS: poner mi ubicación
 
   const run = (share) =>
@@ -456,7 +472,7 @@ function bindSettings() {
       for (const name of ["pdfMaps", "pdfComments", "pdfWiki", "pdfAppendix"]) setSetting(name, pdfForm.elements[name].checked);
       setSetting("pdfQuality", pdfForm.elements.pdfQuality.value);
       pdfDialog.close();
-      await ctx.actions.exportPdf({ share });
+      await ctx.actions.exportPdf({ share, includeMemories: pdfForm.elements.pdfMemories.checked });
     });
   pdfForm.addEventListener("submit", (event) => {
     event.preventDefault();

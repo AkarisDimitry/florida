@@ -154,6 +154,7 @@ function barInner(kind, id) {
       return `<button type="button" class="react-pill ${isMine ? "is-mine" : ""}" data-action="react-toggle" ${data} data-emoji="${esc(emoji)}" aria-pressed="${isMine}" aria-label="${esc(emoji)} ${list.length}: ${esc(names)}" title="${esc(names)}"><span class="re" aria-hidden="true">${esc(emoji)}</span><span class="rn">${list.length}</span></button>`;
     })
     .join("");
+  if (kind === "chat") return pills;
   const hasHeart = by?.get("❤️")?.some((u) => u.user_id === me());
   const like = hasHeart ? "" : `<button type="button" class="react-like" data-action="react-toggle" ${data} data-emoji="❤️" aria-label="Me gusta">♡</button>`;
   const open = R.picker === key;
@@ -161,6 +162,15 @@ function barInner(kind, id) {
     ? `<div class="react-picker" role="group" aria-label="Elegir una reacción">${REACTION_EMOJIS.map((e) => `<button type="button" class="react-opt ${mine(key).has(e) ? "is-mine" : ""}" data-action="react-toggle" ${data} data-emoji="${esc(e)}" data-close="1" aria-pressed="${mine(key).has(e)}" aria-label="Reaccionar con ${esc(e)}">${esc(e)}</button>`).join("")}</div>`
     : "";
   return `${like}${pills}<button type="button" class="react-add" data-action="react-picker" ${data} aria-label="${open ? "Cerrar las reacciones" : "Elegir una reacción"}" aria-expanded="${open}">${open ? "✕" : "☺"}</button>${picker}`;
+}
+
+// El chat muestra solo las reacciones recibidas y abre este selector en el menú del mensaje.
+export function reactionOptionsHtml(id) {
+  if (R.missing) return "";
+  const selected = mine(keyOf("chat", id));
+  return `<div class="chat-reactions" role="group" aria-label="Reaccionar">
+    ${REACTION_EMOJIS.map((e) => `<button type="button" data-action="react-toggle" data-kind="chat" data-id="${esc(id)}" data-emoji="${e}" aria-pressed="${selected.has(e)}" aria-label="Reaccionar con ${e}">${e}</button>`).join("")}
+  </div>`;
 }
 
 // El contenedor de una barra de reacciones. Se puede meter en cualquier plantilla.

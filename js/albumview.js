@@ -1,4 +1,5 @@
 // Vista "Álbum" de la página: se genera sola a partir de lo que hay en el viaje. Devuelve HTML ya escapado.
+import { memories, memoryArchive } from "./memorias.js";
 import { photoAttrs } from "./fotos-cache.js";
 import { icon } from "./icons.js";
 import { esc, hasCoords, utc, money, formatKm, fmtDate, fmtStamp, stars, safeFormat } from "./util.js";
@@ -15,7 +16,7 @@ import { iaDayTextButton } from "./ia.js";
 
 let current = null; // el álbum que se está mostrando; hydrateAlbum() lo usa para dibujar los mapas
 
-const timeFmt = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" });
+const timeFmt = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", timeZone: "America/New_York" });
 const timeFmtWall = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 const photoTime = (p) => safeFormat(p.taken_at ? timeFmtWall : timeFmt, p.taken_at || p.created_at);
 const starRow = (n) => `<span class="stars" aria-label="${n} de 5 estrellas">${stars(n)}</span>`;
@@ -200,7 +201,7 @@ function chapter(c) {
   const facts = [plural(c.activities.length, "actividad", "actividades"), c.km ? `${formatKm(c.km)}${c.route?.road ? "" : " en línea recta"}` : "", c.cost ? money.format(c.cost) : ""].filter(Boolean);
   return `<section class="chapter" style="--c:${c.color}">
     <header class="chapter-head">
-      <span class="chapter-num">Día ${c.number}</span>
+      <span class="chapter-num">${c.number ? `Día ${c.number}` : "Fotos"}</span>
       <h3>${esc(c.title)}</h3>
       ${c.city ? `<p class="chapter-place">${icon("pin", 13)} ${esc(c.city)}</p>` : ""}
       <p>${esc(facts.join(" · "))}</p>
@@ -250,8 +251,8 @@ function foodBlock(album) {
 export function renderAlbum() {
   const album = buildAlbum();
   current = album;
-  if (album.isEmpty) {
-    return gate(
+  if (album.isEmpty && !memories().length) {
+    return '<div id="memory-archive"></div>' + gate(
       "Tu álbum se irá llenando",
       "Cuando añadáis actividades, lugares, fotos y gastos, aquí aparecerá el álbum del viaje, listo para descargar en PDF.",
       `<button class="btn primary" data-action="add" data-day="">${icon("plus", 18)} Añadir la primera actividad</button>`,
@@ -261,6 +262,7 @@ export function renderAlbum() {
   const orphans = album.orphans.length ? `<section class="album-sec"><h3>Más recuerdos</h3>${photoStrip(album.orphans)}</section>` : "";
   return `<div class="album">
     ${hero(album)}
+    <div id="memory-archive">${memoryArchive()}</div>
     ${statsBlock(album)}
     ${awardsBlock(album)}
     ${perPersonBlock(album)}
