@@ -12,7 +12,9 @@ import * as turno from "./turno.js";
 import * as mesa from "./mesa.js";
 import * as imperio from "./imperio.js";
 
-export const GAMES = [batalla, bolsa, bingo, dibujos, turno, mesa, imperio];
+import * as alisios from "./alisios.js";
+
+export const GAMES = [alisios, batalla, bolsa, bingo, dibujos, turno, mesa, imperio];
 const byId = (id) => GAMES.find((g) => g.meta.id === id);
 
 // Los juegos son compartidos entre viajeros, así que necesitan la base de datos (no el modo demo).

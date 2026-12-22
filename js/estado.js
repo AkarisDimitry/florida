@@ -33,6 +33,10 @@ export const PARTS = [
   ["juego_mesa", "Juegos de mesa en línea", "board_matches", null, "jugar ajedrez, damas, reversi, cuatro en línea y backgammon contra otro viajero o en equipo"],
   ["juego_imperio", "Imperio en línea", "imperio_matches", null, "jugar «Imperio» en línea con otros viajeros, en equipo o unos contra otros"],
   ["juego_imperio_mapas", "Mapas nuevos de Imperio", "imperio_matches", "ruleset", "crear salas en Arabia, Arena, Migraciones, Selva negra y Costa oceánica"],
+  ["juego_alisios", "Alisios en línea", "alisios_rooms", null, "cooperar en Alisios con hasta tres viajeros más"],
+  ["juego_alisios_planeta", "Planeta de Alisios en línea", null, null, "compartir las 128 expediciones del planeta en revisión 4", false, "rpc:alisios_planeta_version:4", "Falta ejecutar el instalador SQL actualizado (parte 31, juego_alisios_planeta)."],
+  ["juego_alisios_operaciones", "Operaciones de Alisios en línea", null, null, "cooperar con logística, roles y objetivos de revisión 5 y compartir configuraciones", false, "rpc:alisios_operaciones_version:5", "Falta ejecutar el instalador SQL actualizado (parte 32, juego_alisios_operaciones)."],
+  ["juego_alisios_identidad", "Alisios 6 en línea", null, null, "maratones y reloj compartido hasta ×8", false, "rpc:alisios_identidad_version:6", "Falta ejecutar el instalador SQL actualizado (parte 33, juego_alisios_identidad)."],
   ["chat_comunidad", "Chat de la familia", "chat_media", null, "fijar y editar mensajes, mencionar, ver lecturas y compartir stickers, GIFs e historias"],
   ["chat_viaje", "Viaje desde el chat", "travel_recaps", null, "enviar álbumes y videomensajes, compartir ubicación temporal y preparar recuerdos cada noche"],
   ["ia", "Ayudas de IA", "ia_usage", null, "el asistente, los pies de foto y traducir (necesita además la clave de la IA: Ajustes → IA)"],
@@ -47,7 +51,7 @@ const S = { running: false, result: null, at: 0, section: null, notified: false 
 
 const sb = () => ctx.store?.sb;
 const isMissing = (error) =>
-  ["42P01", "PGRST205", "42703", "PGRST204"].includes(error?.code) || /does not exist|schema cache|could not find the (table|column)/i.test(error?.message || "");
+  ["42P01", "PGRST205", "42703", "PGRST204", "42883", "PGRST202"].includes(error?.code) || /does not exist|schema cache|could not find the (table|column)/i.test(error?.message || "");
 
 // Una función de Supabase (Edge Function) está desplegada si responde. Una que no existe no devuelve las cabeceras CORS, así que el navegador
 // la ve como un error de red: aquí eso cuenta como «falta».
@@ -72,6 +76,14 @@ async function probeFunction(spec) {
 }
 
 async function probe([, , table, column, , , fn]) {
+  if (fn?.startsWith("rpc:")) {
+    try {
+      const [, name, version] = fn.split(":");
+      const { data, error } = await sb().rpc(name);
+      if (!error) return data === Number(version) ? "ok" : "missing";
+      return isMissing(error) ? "missing" : "unknown";
+    } catch { return "unknown"; }
+  }
   if (fn) return probeFunction(fn);
   try {
     const { error } = await sb().from(table).select(column ?? "*", { head: true }).limit(1);

@@ -212,7 +212,7 @@ if (!viewOfHash(location.hash) && TAB_ORDER.includes(settings.home)) state.view 
 
 function loadGameStyles() {
   if (document.querySelector("link[data-game-css]")) return;
-  for (const game of ["batalla", "bolsa", "bingo", "dibujos", "turno", "mesa", "imperio"]) {
+  for (const game of ["batalla", "bolsa", "bingo", "dibujos", "turno", "mesa", "imperio", "alisios"]) {
     const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: `css/juego-${game}.css` });
     link.dataset.gameCss = game;
     document.head.append(link);

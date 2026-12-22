@@ -1,7 +1,7 @@
 // Service worker: permite instalar la web como app y abrir el itinerario sin conexión.
 // Los archivos propios se piden primero a la red (así las actualizaciones llegan enseguida) y, si no
 // hay cobertura, se sirven de la copia guardada. Supabase, mapas, rutas y búsquedas van siempre a la red.
-const VERSION = "v27";
+const VERSION = "v34";
 const SHELL = `viaje-shell-${VERSION}`;
 const CDN = `viaje-cdn-${VERSION}`;
 const SHARE = "viaje-compartido"; // fotos recibidas desde la galería del móvil, a la espera de subirse
@@ -13,6 +13,8 @@ const SHELL_FILES = [
   "js/app.js", "js/config.js", "js/dialogs.js", "js/export.js", "js/geo.js", "js/icons.js",
   "js/images.js", "js/map.js", "js/state.js", "js/store.js", "js/trip.js", "js/util.js", "js/views.js",
   "js/fotos-cache.js",
+  "css/juego-alisios.css", "js/juegos/alisios.js",
+  ...["catalogo","cartas","bestiario","doctrina","instrumentos","mapas","motor","pintura","caminos","clima-alisios","paisaje","efectos","vista","estadisticas","interfaz","sonido","red","juego","rutas-planeta","geologia","tiles","planeta","registro-torres","efectos-catalogo","migracion","campana","ingenieria","logistica","operaciones","repeticiones","cartografia","operaciones-vista","identidad","biomas","construccion","senales"].map(k=>"js/juegos/alisios/"+k+".js"),
   "css/juego-turno.css", "js/juegos/turno.js", "js/juegos/turno-mundo.js", "js/juegos/turno-3d.js", "js/juegos/turno-partida.js", "js/juegos/turno-red.js",
   "js/juegos/turno-arte.js", "js/juegos/turno-ciudad.js", "js/juegos/turno-miami-datos.js", "js/juegos/turno-reglas.js", "js/juegos/turno-estadisticas.js",
   "js/juegos/turno-sonido.js", "js/juegos/turno-construccion.js", "js/juegos/turno-misiones.js", "js/juegos/turno-inventario.js",
@@ -72,7 +74,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.method !== "GET") return;
-  if (url.origin === location.origin) event.respondWith(networkFirst(request));
+  if (url.origin === location.origin && (url.pathname.includes("/img/alisios/") || url.pathname.includes("/audio/alisios/"))) event.respondWith(cacheFirst(request));
+  else if (url.origin === location.origin) event.respondWith(networkFirst(request));
   else if (CDN_HOSTS.includes(url.hostname)) event.respondWith(cacheFirst(request));
 });
 
