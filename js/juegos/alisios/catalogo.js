@@ -167,8 +167,36 @@ export const prototypes=[
 for(const t of prototypes)towers[t.id]=t;
 export const towerList=towers.filter(Boolean);
 export const isTower=id=>Number.isInteger(id)&&!!towers[id];
-export function canBuildWeapon(p,id){
-  return plans[p.pilot]?.includes(towers[id])||!!(towers[id]?.reward&&p.loadout?.weapons.includes(id));
+// Seis especialistas comunes y un plano característico del capitán.
+export function compactPlans(pilot,rules=7){
+  const faction=crew[pilot].faction,first=50+10*faction,second=100+10*faction;
+  if(rules>=8){
+    const common=[25+5*faction+4,25+5*faction+1,25+5*faction+3,faction*5,25+5*faction+2,faction*5+4];
+    const personal=pilot<5?[first+1,first+4,first+7]:pilot<10?[second+3,second+6,second+9]:[first+0,first+8,second+2];
+    return [...common,...personal].map(id=>towers[id]);
+  }
+  const common=[faction*5,faction*5+1,faction*5+2,25+faction*5+2,first+3,second+4];
+  const personal=pilot<5?first+[7,2,5,1,8][faction]:pilot<10?second+[9,5,3,8,7][faction]:first+[4,8,6,4,9][faction];
+  return [...common,personal].map(id=>towers[id]);
+}
+export const combatRoles=[
+  {name:"Francotirador",icon:"scope",text:"Disparo largo y preciso. +40 % de daño a más de 220 m."},
+  {name:"Área",icon:"blast",text:"Bombardea grupos. Las explosiones alcanzan enemigos cercanos."},
+  {name:"Ralentización",icon:"cold",text:"Agrupa y ralentiza enemigos un 45 % durante 2 s."},
+  {name:"Antiaérea",icon:"air",text:"Intercepción de aeronaves."},
+  {name:"Rompeescudos",icon:"shield",text:"Especialista contra escudos. Las salvas reparten los impactos."},
+  {name:"Potenciadora",icon:"boost",text:"Potencia a torres aliadas cercanas. +15 % daño y +10 % cadencia por apoyo (máximo 2)."}
+];
+export function basicRole(id,rules=8){
+  if(rules<8||id>=50)return -1;
+  return id<25?id%5===0?3:id%5===4?5:-1:[-1,1,4,2,0][id%5];
+}
+export function compactPrototype(p){
+  const available=prototypes.filter(t=>p.loadout?.weapons.includes(t.id));
+  return available.find(t=>t.el===crew[p.pilot].faction)||available[0];
+}
+export function canBuildWeapon(p,id,s){
+  return (s?.rules>=7?compactPlans(p.pilot,s.rules):plans[p.pilot])?.includes(towers[id])||!!(towers[id]?.reward&&(s?.rules>=7?compactPrototype(p)?.id===id:p.loadout?.weapons.includes(id)));
 }
 export const buildPrice=(p,id)=>Math.ceil((towers[id]||facilities[id-WORK]).cost*(isTower(id)&&p.loadout?.mod===0?.92:1)*(p.role===3&&!isTower(id)&&id>=153?.85:1)*(isTower(id)&&p.mod.bastion?1.15:1)*(isTower(id)&&p.tactical===72?.80:1));
 

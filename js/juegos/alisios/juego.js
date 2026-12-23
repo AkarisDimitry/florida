@@ -9,13 +9,14 @@ import {orchestra} from "./sonido.js";
 import * as html from "./interfaz.js";
 import {statistics,towerStatistics} from "./estadisticas.js";
 import {mountPlanet,orientPlanet,mapPurity} from "./planeta.js";
-import {migrateV3Save,migrateV4Save,migrateV5Save} from "./migracion.js";
+import {migrateV3Save,migrateV4Save,migrateV5Save,migrateV6Save,migrateV7Save} from "./migracion.js";
 import {network} from "./red.js";
 import {campaign,award,develop,regionSupport,equipment,hasPilot} from "./campana.js";
 import {missions,modes,endurance,wavesOf} from "./operaciones.js";
 import {roles} from "./logistica.js";
 import {heatModes} from "./cartografia.js";
 import {replayArchive,replayOf,driver,sameResult,validConfig,decodeArtifact,exportConfig,openingOf,practiceState,downloadArtifact} from "./repeticiones.js";
+import {resourceAt,canRecover} from "./entorno.js";
 import {esc} from "../../util.js";
 const {button,dialog}=html,htmlTime=markTime;
 
@@ -32,9 +33,9 @@ export function mount({sb,uid,name,exit}){
   const oldLoad=(key,rev=5)=>{try{return JSON.parse(localStorage.getItem("alisios-"+rev+"-"+uid+"-"+key));}catch{return null;}};
   const isNew=key=>{try{return localStorage.getItem(ns+key)===null;}catch{return true;}};
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-  const records=load("scores",oldLoad("scores")||oldLoad("scores",4)||oldLoad("scores",3)||{}),music=orchestra(load("audio",oldLoad("audio")??oldLoad("audio",4)??oldLoad("audio",3)??true));
-  const camp=campaign(load("campaign",oldLoad("campaign")||{}),records),archive=replayArchive(uid);
-  let pending=isNew("save")?(migrateV5Save(oldLoad("save"))||migrateV4Save(oldLoad("save",4))||migrateV3Save(oldLoad("save",3))):load("save",null);
+  const records=load("scores",oldLoad("scores",7)||oldLoad("scores",6)||oldLoad("scores")||oldLoad("scores",4)||oldLoad("scores",3)||{}),music=orchestra(load("audio",oldLoad("audio",7)??oldLoad("audio",6)??oldLoad("audio")??oldLoad("audio",4)??oldLoad("audio",3)??true));
+  const camp=campaign(load("campaign",oldLoad("campaign",7)||oldLoad("campaign",6)||oldLoad("campaign")||{}),records),archive=replayArchive(uid);
+  let pending=isNew("save")?(migrateV7Save(oldLoad("save",7))||migrateV6Save(oldLoad("save",6))||migrateV5Save(oldLoad("save"))||migrateV4Save(oldLoad("save",4))||migrateV3Save(oldLoad("save",3))):load("save",null);
   let archiveGeneration=0,replayList=[],shared=[],compare=[],replay=null,replayRecord=null,replayTarget=null,shareData=null,shareRecord=null,importData=null,practice=false,awardResult=null;
   try{
     if(isNew("save"))localStorage.setItem(ns+"save",JSON.stringify(pending));
@@ -44,7 +45,7 @@ export function mount({sb,uid,name,exit}){
   let cfg={pilot:0,pilots:[0,1,2,3],map:0,level:1,mode:"solo",edit:0,minutes:20,mission:0,roles:[0,2,3,4],mods:[-1,-1,-1,-1],localCount:2,campaign:camp},ui={},names=[];
   let previous=0,lastHud=0,elapsed=0,lastSave=0,toastTimer,completed=false;
   const net=network({sb,uid,name,toast,update:()=>{if(!stop&&view!=="board")show("coop");},
-    play(row,index){if(stop)return;names=row.names;begin(create({...row.settings,rules:row.revision===5?5:6,pilots:row.pilots,seed:row.seed,map:row.zone,level:row.level}),index,{id:"room-"+row.id});},
+    play(row,index){if(stop)return;names=row.names;begin(create({...row.settings,rules:row.revision,pilots:row.pilots,seed:row.seed,map:row.zone,level:row.level}),index,{id:"room-"+row.id});},
     ended(){if(!stop&&view==="board"&&!completed){home();toast("La sala se cerró.");}}});
   function toast(text){
     $(".al-toast").textContent=text;clearTimeout(toastTimer);
@@ -182,6 +183,7 @@ export function mount({sb,uid,name,exit}){
     set(".al-chief",ui.aim?`<div class="al-countdown">Tocá el objetivo · Esc cancela</div>`:html.bossBar(s));
     set(".al-mission-hud",html.missionHud(s,p,ui));
     set(".al-alert",replay?"":html.alertHud(s));
+    set(".al-lesson",html.lesson(s,ui));
     if(replay){
       const controls=$(".al-tactical"),key=[ui.paused,ui.speed].join("/");
       if(controls._replay!==key||!controls.querySelector("input")){
@@ -256,7 +258,7 @@ export function mount({sb,uid,name,exit}){
     if(net.playing)net.send(cmd);
     else{process(ui.seat,cmd);saveGame();hud();}
   }
-  function select(p,held=false){
+  function select(p,held=false,prop=null){
     if(sheet||done(s)||replay)return;
     const machine=s.enemies.filter(e=>dist(p,e)<(e.boss!=null?80:ui.aim?76:47)).sort((a,b)=>dist(a,p)-dist(b,p))[0];
     const near=s.buildings.filter(b=>dist(b,p)<42||dist({x:b.x,y:b.y-(b.altitude||0)*10},p)<44)
@@ -272,9 +274,19 @@ export function mount({sb,uid,name,exit}){
     if(!held&&objective&&ui.build==null&&(!machine||dist(objective,p)<dist(machine,p))){
       ui.site=pointId(objective.x,objective.y,mapFor(s));overlay(dialog("Objetivo de misión",html.missionSummary(s,mine())),"mission");return;
     }
+    const resource=resourceAt(s,p);
+    if(!held&&!near&&!machine&&resource&&ui.build==null){
+      const used=s.ops.recovered?.[resource.id]!=null;
+      overlay(dialog(resource.name,`<p>${resource.amount} ${({cash:"chatarra",water:"agua",food:"alimento"})[resource.resource]}</p>
+        <p>${resource.benefit} en las defensas dentro de 230 m tras recuperarlo.</p>
+        ${used?"<b>Recuperado</b>":button("recover",canRecover(s,ui.seat,resource.id)?"Recuperar":"Construí una instalación a menos de 270 m","primary block",resource.id,!canRecover(s,ui.seat,resource.id))}`),"resource");return;
+    }
     if(!held&&machine&&ui.build==null&&(!spot||!s.buildings.some(b=>b.site===spot.id)||dist(machine,p)<dist(spot,p))){
       ui.enemy=machine.id;
       overlay(dialog("Telemetría de combate",html.enemyInfo(machine)),"detail");return;
+    }
+    if(s.rules>=8&&!held&&!near&&!machine&&prop&&ui.build==null&&spot){
+      overlay(dialog(prop.name,`<p>${esc(prop.text)}</p>${button("terrain-build","Construir aquí","primary block",spot.id)}`),"terrain-detail");return;
     }
     if(!spot){toast("Dejá libre el núcleo y un margen en los bordes.");return;}
     ui.site=spot.id;ui.enemy=null;if(selected())ui.build=null;
@@ -316,7 +328,7 @@ export function mount({sb,uid,name,exit}){
       if(s.phase!==phase){
         ui.site=ui.build=null;ui.aim=false;
         if(s.phase==="battle"){elapsed=0;overlay();}
-        if(s.phase==="plan"){ui.paused=false;elapsed=0;if(!net.playing)ui.seat=0;overlay();}
+        if(s.phase==="plan"){ui.paused=ui.lesson!=null;elapsed=0;if(!net.playing)ui.seat=0;overlay();}
       }
       if(now-lastHud>225||s.phase!==phase){hud();lastHud=now;}
       if(done(s))finish();
@@ -335,6 +347,7 @@ export function mount({sb,uid,name,exit}){
       ${!net.playing&&!practice?button("save-now","Guardar ahora"):""}${button("statistics","Estadísticas")}${button("team","Tripulación")}${button("guide","Cómo jugar")}${button("home","Volver al hangar")}</div>`),"menu");
   }
   function ready(force){
+    if(ui.lesson!=null&&ui.lesson!==9){toast("Completá la lección antes de lanzar la oleada.");return;}
     if(!force&&!s.buildings.some(b=>b.work==null)&&!mine().ready){
       overlay(dialog("No hay defensas",`<p>Instalá al menos una torre cerca de una curva para cubrir la ruta.</p>
         ${button("clear","Construir","primary")} ${button("force","Igual iniciar")}`),"warning");return;
@@ -364,7 +377,7 @@ export function mount({sb,uid,name,exit}){
     if(!force&&pending)return overlay(dialog("Reemplazar partida",`<p>La expedición guardada de ${maps[pending.map].name} se reemplazará.</p>
       ${button("replace","Nueva expedición","primary")} ${button("resume","Retomar la anterior")}`),"confirm");
     const seed=cfg.seed??crypto.getRandomValues(new Uint32Array(1))[0];
-    begin(create({...cfg,seed,pilots:cfg.pilots.slice(0,count)}));
+    begin(create({...cfg,rules:8,seed,pilots:cfg.pilots.slice(0,count)}));
   };
   function showResults(animate=true){
     overlay(html.results(s,net.playing,mine().pilot,animate,awardResult,practice),"end");
@@ -380,7 +393,7 @@ export function mount({sb,uid,name,exit}){
     }catch{if(current())toast("No se pudo abrir el archivo de repeticiones.");}
     if(!sb||!current())return;
     try{
-      const results=await Promise.all([5,6].map(async revision=>{
+      const results=await Promise.all([5,6,7,8].map(async revision=>{
         const {data,error}=await sb.from("alisios_configs_v"+revision).select("id,owner_id,name,config,created_at").order("created_at",{ascending:false}).limit(60);
         return error?[]:(data||[]).map(r=>({...r,revision}));
       }));
@@ -433,7 +446,7 @@ export function mount({sb,uid,name,exit}){
     shareData={kind:"alisios-config",revision:REV,config:validConfig({...config,opening:record?openingOf(record):config.opening})};shareRecord=record;
     const c=shareData.config;
     overlay(dialog("Compartir configuración",`<h4>${maps[c.map].name} · ${missions[c.mission].name}</h4>
-      <p>Semilla ${c.seed} · ${difficulty[c.level].name} · ${c.minutes===180?"Maratón · "+(40+20*c.level)+" oleadas":c.minutes?c.minutes+" min":"Clásica"} · ${c.pilots.length} comandante(s).</p>
+      <p>Semilla ${c.seed} · ${difficulty[c.level].name} · ${c.minutes===360?"Endless · ∞":c.minutes===180?"Maratón · "+(40+20*c.level)+" oleadas":c.minutes?c.minutes+" min":"Clásica"} · ${c.pilots.length} comandante(s).</p>
       <p>Incluye planos, comandantes, roles, apoyo regional y ${c.opening.length} decisiones del despliegue inicial.</p>
       <div class="al-row">${button("download-config","Descargar archivo","primary")}${button("copy-config","Copiar código")}
       ${sb?button("publish-config","Compartir en el hangar"):""}${record&&!record.partial?button("download-shared-replay","Descargar repetición"):""}</div>`),"share");
@@ -441,7 +454,7 @@ export function mount({sb,uid,name,exit}){
   async function publishConfig(){
     if(!sb||!shareData)return;
     try{
-      const {error}=await sb.rpc("alisios_share_v6",{p_name:(name.trim()||"Viajero").slice(0,40),p_config:shareData.config});
+      const {error}=await sb.rpc("alisios_share_v"+REV,{p_name:(name.trim()||"Viajero").slice(0,40),p_config:shareData.config});
       if(error)throw error;
       toast("Configuración compartida en el hangar.");
       if(view==="replays")openReplayArchive();else close();
@@ -451,7 +464,7 @@ export function mount({sb,uid,name,exit}){
     importData=validConfig(config);
     const c=importData;
     overlay(dialog("Practicar una configuración",`<h4>${maps[c.map].name} · ${missions[c.mission].name}</h4>
-      <p>${difficulty[c.level].name} · ${c.minutes===180?"Maratón · "+(40+20*c.level)+" oleadas":c.minutes?c.minutes+" min":"Clásica"} · Semilla ${c.seed}</p>
+      <p>${difficulty[c.level].name} · ${c.minutes===360?"Endless · ∞":c.minutes===180?"Maratón · "+(40+20*c.level)+" oleadas":c.minutes?c.minutes+" min":"Clásica"} · Semilla ${c.seed}</p>
       <div class="al-row">${html.join(c.pilots,(p,i)=>`<span>${html.face(p)} J${i+1} · ${crew[p].name}</span>`)}</div>
       <p>Probá el equipamiento y las ${c.opening.length} decisiones del despliegue inicial en una expedición de práctica. Se archiva la repetición y se conserva tu campaña actual.</p>
       ${button("play-import","Iniciar práctica","primary block")}`),"import");
@@ -473,6 +486,11 @@ export function mount({sb,uid,name,exit}){
       case "exit":exit();break;
       case "close":close();break;
       case "home":home();break;
+      case "tutorial":{
+        if(s)home();net.disconnect();const lesson=create({rules:8,map:0,level:0,pilots:[0],minutes:10,mission:0,loadouts:[{weapons:[160]}]});
+        lesson.players[0].cash=1100;begin(lesson,0,{practice:true});ui.lesson=0;hud();break;
+      }
+      case "lesson-next":if(ui.lesson!=null){ui.lesson++;hud();}break;
       case "full":(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.())?.catch(()=>toast("Pantalla completa no disponible."));break;
       case "sound":music.toggle();save("audio",music.on);s?menu():show(view);break;
       case "guide":overlay(html.guide(),"guide");break;
@@ -491,9 +509,9 @@ export function mount({sb,uid,name,exit}){
       case "neighbor-map":overlay();act("map",v);break;
       case "mission-config":overlay(html.missionConfig(cfg),"mission-config");break;
       case "duration":
-        if(modes.some(m=>m.minutes===n)){cfg.minutes=n;show("maps");overlay(html.missionConfig(cfg),"mission-config");}break;
+        if(modes.some(m=>m.minutes===n)){cfg.minutes=n;if(n===360)cfg.mission=0;show("maps");overlay(html.missionConfig(cfg),"mission-config");}break;
       case "mission-type":
-        if(missions[n]){cfg.mission=n;show("maps");overlay(html.missionConfig(cfg),"mission-config");}break;
+        if(missions[n]&&cfg.minutes!==360){cfg.mission=n;show("maps");overlay(html.missionConfig(cfg),"mission-config");}break;
       case "replays":openReplayArchive();break;
       case "replay-current":openReplay(replayRecord||replayOf(s,s.runId));break;
       case "replay-open":openReplay(replayList.find(r=>r.id===v));break;
@@ -546,7 +564,7 @@ export function mount({sb,uid,name,exit}){
       case "save-now":saveGame(true);break;
       case "new":{
         if(s)home();net.disconnect();const local=v.startsWith("local"),count=local?Number(v.slice(5))||2:1;
-        cfg={...cfg,mode:local?"local":v,localCount:local?count:2,seed:null,edit:0,roles:local||v==="host"?[1,2,3,4]:[0,2,3,4]};
+        cfg={...cfg,revision:REV,mode:local?"local":v,localCount:local?count:2,seed:null,edit:0,roles:local||v==="host"?[1,2,3,4]:[0,2,3,4]};
         overlay();show("maps");break;
       }
       case "sector":{
@@ -577,7 +595,7 @@ export function mount({sb,uid,name,exit}){
       case "coop":home();show("coop");net.watch();break;
       case "join":case "rejoin":case "leave":case "start":case "lobby-role":
         net.action(key,v,row=>{cfg={...cfg,map:row.zone,level:row.level,minutes:row.settings?.minutes??20,mission:row.settings?.mission??0,
-          room:row.id,edit:0,mode:"join",roles:[Math.min(4,row.users.length+1),2,3,4]};show("crew");});break;
+          room:row.id,revision:row.revision,edit:0,mode:"join",roles:[Math.min(4,row.users.length+1),2,3,4]};show("crew");});break;
       case "boss-live":{
         const e=s.enemies.find(e=>e.id===n);
         if(e){ui.enemy=n;overlay(dialog("Acorazado",html.enemyInfo(e)),"detail");}
@@ -639,7 +657,7 @@ export function mount({sb,uid,name,exit}){
       case "zoom-out":board.zoom(null,-1);break;
       case "zoom-fit":board.fit();break;
       case "clear":clear();break;
-      case "choose":ui.build=n;hud();$("aside").scrollTop=$("aside").scrollHeight;break;
+      case "choose":ui.build=n;hud();$("aside").scrollTop=s.rules>=7?0:$("aside").scrollHeight;break;
       case "ready":case "force":ready(key==="force");break;
       case "upgrade":if(b&&decision(b))overlay(html.branches(s,b),"branches");else send("up");break;
       case "sell":if(b)overlay(dialog("Desmontar instalación",`<p>Recuperás ${refund(s,b)} de chatarra.</p>${button("confirm-sell","Vender","danger")} ${button("close","Cancelar")}`),"sell");break;
@@ -649,6 +667,8 @@ export function mount({sb,uid,name,exit}){
         if(s.phase==="plan"||mine().power[n]>0)toast(a.name+" · "+a.text+" Recarga "+a.cd+" s. "+(s.phase==="plan"?"Usalo durante la oleada.":""));
         else send("power",n);break;
       }
+      case "terrain-build":ui.site=n;ui.enemy=null;overlay();hud();break;
+      case "recover":send(key,n,null);overlay();break;
       case "card":case "reroll":case "toggle":case "up":case "target":case "build":send(key,n);break;
     }
   }
@@ -688,6 +708,8 @@ export function mount({sb,uid,name,exit}){
   show("home");raf=requestAnimationFrame(loop);
   archive.getCheckpoint().then(large=>{
     if(large?.rev===5)large=migrateV5Save(large);
+    if(large?.rev===6)large=migrateV6Save(large);
+    if(large?.rev===7)large=migrateV7Save(large);
     if(stop||s||!large||large.rev!==REV||camp.completed.includes(large.runId)||large.savedAt<=(pending?.savedAt||0))return;
     pending=large;if(view==="home")show("home");
   }).catch(()=>{});

@@ -16,7 +16,10 @@ export const biomes=[
   {name:"Mareas de brea",icon:"water",color:"#f1cd77",event:"Marea negra",prepare:"Una obra hidráulica o dos bombas/pozos activos.",result:"El aceite queda contenido. +25 chatarra y 4 agua.",danger:"Las fugas cuestan chatarra; la marea frena el suministro.",variants:["Bahía abierta","Delta industrial","Oleoductos"],height:"Estuario plano",cloud:.7,hulls:[9,12,19,23]},
   {name:"Cristales resonantes",icon:"spark",color:"#d8baff",event:"Resonancia de fase",prepare:"Dos armas de distintos elementos en una red alimentada.",result:"La resonancia inversa rompe escudos y amplifica tus armas.",danger:"El pulso regenera escudos y fortalece enemigos cercanos.",variants:["Garganta de cristal","Anillo de vetas","Catedral de cuarzo"],height:"Pilares de cristal",cloud:.62,hulls:[7,17,26,29]}
 ];
-export const biomeOf=s=>biomes[maps[s.map].sector];
+export const biomeOf=s=>{
+  const spec=biomes[maps[s.map].sector];
+  return s.rules>=7&&maps[s.map].sector===3?{...spec,prepare:"Generador activo y una torre de marea o un pozo."}:spec;
+};
 export const mapVariant=map=>biomes[map.sector].variants[(map.local+map.layout)%3];
 export function biomeForecast(s,wave=s.wave+1){
   const map=mapFor(s),spec=biomes[map.sector],random=dice(s.seed^Math.imul(wave,38471)^Math.imul(s.map+1,597317));
@@ -35,7 +38,7 @@ export function biomePrepared(s,event=s.ops?.biome||biomeForecast(s)){
     case 0:return s.water>=12&&b.some(x=>x.work===0&&x.soil==="water");
     case 1:return guns.filter(x=>x.altitude>=2||x.target===6).length>=2;
     case 2:return s.clean>=35||s.water>=2&&s.food>=2&&b.some(x=>x.work===2);
-    case 3:return b.some(x=>x.work===3)&&guns.some(x=>towers[x.type].el===1);
+    case 3:return b.some(x=>x.work===3)&&(guns.some(x=>towers[x.type].el===1)||s.rules>=7&&b.some(x=>x.work===0));
     case 4:return s.water>=8&&b.some(x=>[0,2,7].includes(x.work)&&dist(x,event)<=430);
     case 5:return b.some(x=>x.work===4&&g.nodes.get(x.site)?.powered&&g.nodes.get(x.site).capacity-g.nodes.get(x.site).demand>=4);
     case 6:return s.ops.terrain.some(t=>t.type>=2)||b.filter(x=>x.work===0||x.work===7).length>=2;

@@ -242,19 +242,20 @@ export function altitudeAt(map,p){
 export function mapFor(s){
   const original=maps[s.map];
   if(!original||s.rules===5||s.rev===5&&s.rules==null)return original;
-  if(expanded.has(s.map))return expanded.get(s.map);
+  const endless=s.rules>=7&&(s.endless||s.ops?.minutes===360||s.minutes===360),key=endless?"endless:"+s.map:s.map;
+  if(expanded.has(key))return expanded.get(key);
   const factor=[1.18,1.24,1.15,1.22,1.23,1.17,1.19,1.26][original.sector]*
     (1+.018*(original.local%3));
   const width=Math.min(7900,Math.round(original.width*factor)),height=Math.round(width*original.height/original.width);
   const scale=width/original.width;
   const point=p=>({...p,x:p.x*scale,y:p.y*scale,...(p.len!=null?{len:p.len*scale}:{}),
     ...(p.pos!=null?{pos:p.pos*scale,r:p.r*scale}:{})});
-  const lanes=original.lanes.map(l=>({path:l.path.map(point),length:l.length*scale,zones:l.zones.map(point)}));
+  const lanes=endless?["2,9 25,9 25,21 39,21 39,30 50,30","98,51 76,51 76,39 61,39 61,30 50,30","20,58 20,46 42,46 42,36 50,36 50,30","81,2 81,16 58,16 58,24 50,24 50,30"].map(str=>{const l=route(str,width,height);l.zones=[.2,.48,.75].map(f=>({...at(l,l.length*f),pos:l.length*f,r:150}));return l;}):original.lanes.map(l=>({path:l.path.map(point),length:l.length*scale,zones:l.zones.map(point)}));
   const map={...original,width,height,stride:width>4096?8192:4096,lanes,end:lanes[0].path.at(-1),
     scale,area:width*height/(W*H),budget:original.budget+Math.round((scale-1)*160),
     bridges:lanes.flatMap(elevated).sort((a,b)=>a.floor-b.floor)};
   let geology;
   Object.defineProperties(map,{geology:{get:()=>geology??(geology=createGeology(map,roadDistance))},
     fields:{get:()=>map.geology.fields}});
-  expanded.set(s.map,map);if(expanded.size>16)expanded.delete(expanded.keys().next().value);return map;
+  expanded.set(key,map);if(expanded.size>16)expanded.delete(expanded.keys().next().value);return map;
 }

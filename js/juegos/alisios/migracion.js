@@ -45,3 +45,19 @@ export function migrateV5Save(old){
   }else snapshotStart(s);
   return s;
 }
+
+export function migrateV6Save(old){
+  if(!old||old.rev!==6||!maps[old.map]||!Array.isArray(old.players)||!old.ops||["win","loss"].includes(old.phase))return null;
+  const s=structuredClone(old);s.rev=REV;s.rules=[5,7].includes(s.rules)?s.rules:6;
+  if(s.replay){s.replay.config.rules=s.rules;if(s.replay.start){s.replay.start.rev=REV;s.replay.start.rules=s.rules;}}
+  else snapshotStart(s);
+  return s;
+}
+
+export function migrateV7Save(old){
+  if(!old||old.rev!==7||!maps[old.map]||!Array.isArray(old.players)||!old.ops||["win","loss"].includes(old.phase))return null;
+  const s=structuredClone(old);s.rev=REV;s.rules=[5,6,7].includes(s.rules)?s.rules:7;
+  if(s.replay){s.replay.config.rules=s.rules;if(s.replay.start){s.replay.start.rev=REV;s.replay.start.rules=s.rules;}}
+  else snapshotStart(s);
+  return s;
+}

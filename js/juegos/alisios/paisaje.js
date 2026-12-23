@@ -20,6 +20,19 @@ const industry={
   water:[0,2,11,14],rich:[2,1,14,5],wind:[12,5,7,15],kiln:[9,8,10,3],relay:[6,4,7,10],
   plain:[1,5,7,13]
 };
+export const movingDetail=[new Set([3,4,5,6]),new Set([4,5,6,7]),new Set([2,3,5,7]),new Set([0,1,5,7]),new Set([4,5,6,7]),new Set([3,4,5,6]),new Set([0,1,5,6]),new Set([1,3,4,7])];
+const plantDetail=[[4,5,6,7],[7],[1,2,3,4,5],[0,1,2],[0,2,4],[0,2],[6,7],[5,6,7]];
+const machineDetail=[[2,3],[4,5,6],[6,7],[5,6,7],[6,7],[3,4,5,6],[0,1,2,3,4,5],[3,4]];
+const rockDetail=[[0,1],[0,1,2,3],[0,1,4],[2,3,4],[0,1,2,3,4],[0,1,2],[3,4,7],[0,1,2]];
+function detailKind(p,sector){
+  if(p.kind==="detail")return p.index;
+  const plant=plants.has(p.kind)||p.kind==="animated"&&p.type>=20||p.kind==="tile"&&p.type===41;
+  const machine=p.kind==="machineBig"||p.kind==="animated"||p.kind==="tile"&&p.type>=42&&p.type<=46;
+  const sets=plant?plantDetail:machine?machineDetail:rockDetail;
+  const list=sets[sector];return list[(p.index??p.type??p.variant)%list.length];
+}
+function detailPixels(c,size){const m=c.getTransform();return size*Math.sqrt(Math.abs(m.a*m.d-m.b*m.c));}
+
 function buildLandscape(map){
   const grid=map.geology,proximity=roadProximity(map),rng=dice(193371+map.id*13973);
   const props=[],motion=[],complexes=[],buckets=new Map(),width=map.width,height=map.height;
@@ -54,7 +67,7 @@ function buildLandscape(map){
     const placed=[];
     for(const p of candidates){
       if(placed.length>=limit)break;
-      const size=sizeBase*(.83+hash(map.id*799+p.x*13+p.y)*.41)*(map.large?1.13:1);
+      const size=Math.min(340,sizeBase*(.83+hash(map.id*799+p.x*13+p.y)*.41)*(map.large?1.13:1));
       if(roadDistance(map,p)<size*.49+82||placed.some(q=>dist(q,p)<(q.size+size)*.76))continue;
       const landmark=add({...p,kind:"landmark",index:(map.local+placed.length)%4,size},true);
       if(landmark){
@@ -130,9 +143,25 @@ function buildLandscape(map){
       else add({...p,kind:"tile",type:i%3===0?41:family});
     }
   }
+  // Rellenar los espacios entre complejos, sin bloquear vías ni parcelas.
+  // Los objetos grandes siguen siendo hitos separados y reconocibles.
+  for(let i=0;i<grid.soil.length;i++){
+    const col=i%grid.cols,row=Math.floor(i/grid.cols),n=hash(map.id*37781+i*239);
+    if(proximity.code(col,row)>1||n>.20||soils[grid.soil[i]]==="water")continue;
+    const x=(col+.5)*CELL,y=(row+.5)*CELL,index=Math.floor(hash(i*121+map.id*751)*8);
+    add({x:x+(rng()-.5)*CELL*.5,y:y+(rng()-.5)*CELL*.5,kind:"detail",index,size:48+rng()*76,variant:Math.floor(hash(i*623+map.id)*32)});
+  }
   return {props,motion,complexes,proximity};
 }
 
+export function inspectLandscape(scene,p){
+  if(!p)return null;
+  const hit=scene.props.filter(q=>!scene.occupied.has(q.id)&&dist(p,q)<Math.max(25,q.size*.34)).sort((a,b)=>dist(p,a)-dist(p,b))[0];
+  if(!hit)return null;
+  const vegetation=["palm","acacia","thicket","fir","fern","agave","dead","thorn","reeds"].includes(hit.kind);
+  const name=hit.kind==="machineBig"?"Maquinaria abandonada":hit.kind==="ruinBig"||hit.kind==="landmark"?"Restos de la antigua colonia":vegetation?"Vegetación silvestre":"Elemento del terreno";
+  return {...hit,name,text:vegetation?"La restauración de la pureza permite recuperar la vegetación de la región.":"Explorá las reservas cercanas y recuperá una instalación para potenciar las defensas."};
+}
 export function createLandscape(map,vertical=false){
   const environment={map,vertical,geometry:roadGeometry(map),...buildLandscape(map),impulses:new Map(),
     buildingKey:"",occupied:new Set(),transitions:new Map()};
@@ -184,15 +213,19 @@ export function prepareLandscape(scene,s){
   scene.buildingKey=key;scene.occupied.clear();
   for(const p of scene.props)if(s.buildings.some(b=>dist(p,b)<p.size*.34+36))scene.occupied.add(p.id);
 }
+const fixedDetail=(p,sector)=>p.kind==="detail"&&!movingDetail[sector].has(p.index);
 function staticProps(c,scene,images,bounds,vertical){
   images=scaledArt(c,images,82);
-  const visible=scene.props.filter(p=>(p.kind==="tile"||p.kind==="ruinBig"||p.kind==="landmark")&&!scene.occupied.has(p.id)&&
+  const visible=scene.props.filter(p=>(p.kind==="tile"||p.kind==="ruinBig"||p.kind==="landmark"||fixedDetail(p,scene.map.sector))&&!scene.occupied.has(p.id)&&
     p.x+p.size>=bounds.l&&p.x-p.size<=bounds.r&&p.y+p.size>=bounds.t&&p.y-p.size<=bounds.b);
   visible.sort(vertical?(a,b)=>a.x-b.x:(a,b)=>a.y-b.y);
   for(const p of visible)upright(c,p,vertical,()=>{
-    if(p.kind==="landmark"){
+    if(fixedDetail(p,scene.map.sector)){
+      const im=images.detail?.(p.index,0,detailPixels(c,p.size*1.16));
+      if(im)cell(c,im,p.variant%16,4,4,-p.size*.58,-p.size*.91,p.size*1.16,p.size*1.16);
+    }else if(p.kind==="landmark"){
       oval(c,p.size*.22,p.size*.05,p.size*.52,p.size*.24,"#16202b65");
-      cell(c,images.landmarks,(scene.map.sector%4)*4+p.index,4,4,-p.size*.50,-p.size*.88,p.size);
+      cell(c,images.landmarks,p.index,2,2,-p.size*.50,-p.size*.88,p.size);
     }else if(p.kind==="ruinBig"){
       oval(c,p.size*.09,9,p.size*.39,p.size*.17,"#211b1b55");
       if(!cell(c,images.ruins,p.index,4,4,-p.size*.5,-p.size*.79,p.size))
@@ -363,18 +396,31 @@ export function disturbLandscape(scene,x,y,radius,now,force=1){
     scene.impulses.set(p.id,{t:now,force:value,dir:x>p.x?-1:1});
   }
 }
-export function animateLandscape(c,scene,s,images,t,weather,visible=()=>true,reduce=false,quality=1){
+function paintLandscapeMotion(c,scene,s,images,t,weather,visible=()=>true,reduce=false,quality=1){
   const {map,vertical}=scene,wind=reduce?.22:windAt(weather,t);
   images=scaledArt(c,images,82);
   prepareLandscape(scene,s);
   landscapeMotion(c,scene,images,t,wind,visible,reduce,quality);
-  const ordered=scene.props.filter(p=>p.kind!=="tile"&&p.kind!=="ruinBig"&&p.threshold<=s.clean&&!scene.occupied.has(p.id)&&visible(p,p.size+60));
+  const ordered=scene.props.filter(p=>p.kind!=="tile"&&p.kind!=="ruinBig"&&p.kind!=="landmark"&&!fixedDetail(p,map.sector)&&p.threshold<=s.clean&&!scene.occupied.has(p.id)&&visible(p,p.size+60));
   ordered.sort(vertical?(a,b)=>a.x-b.x:(a,b)=>a.y-b.y);
   for(const p of ordered){
     const i=scene.impulses.get(p.id),k=i?Math.max(0,t-i.t):0;
     const impulse=i&&k<2.5&&!reduce?i.dir*.34*i.force*Math.sin(k*9)*Math.exp(-k*2.3):0;
     if(i&&k>3)scene.impulses.delete(p.id);
     upright(c,p,vertical,()=>{
+      if(images.detail&&(p.kind==="detail"||p.kind==="machineBig"&&p.variant%3===0||plants.has(p.kind)&&p.variant%2===0||p.kind==="animated"&&p.variant%2===0)){
+        const sector=map.sector,kind=detailKind(p,sector);
+        const moving=movingDetail[sector].has(kind);
+        // Cada mapa carga una variante regional por objeto y cuatro subvariantes
+        // por hoja. Las 32 variedades aparecen a lo largo de las expediciones.
+        const bundle=moving?(map.local+kind+Math.floor(map.id/8))%8:0;
+        const im=images.detail(kind,bundle,detailPixels(c,p.size*1.16));
+        if(im){
+          const frame=moving?(p.variant%4)*10+(reduce?0:Math.floor((t*(7+wind*.5)+p.phase*3)%10)):p.variant%16;
+          cell(c,im,frame,moving?10:4,4,-p.size*.58,-p.size*.91,p.size*1.16,p.size*1.16);
+          return;
+        }
+      }
       if(plants.has(p.kind)){
         plant(c,p,images.plants,t,wind,impulse);
         if(i&&k<2&&!reduce&&p.kind!=="dead"){
@@ -401,6 +447,31 @@ export function animateLandscape(c,scene,s,images,t,weather,visible=()=>true,red
       line(c,x-8,y-k,x,y,"#39322dbb",2);line(c,x,y,x+8,y-k,"#39322dbb",2);
     }
   }
+}
+
+// Las plantas y mecanismos conservan sus ciclos de diez cuadros. Cuando el
+// mapa se ve completo, se prepara una capa transparente a la resolución del
+// visor y se reutiliza entre cuadros. En acercamientos se pintan individualmente.
+export function animateLandscape(c,scene,s,images,t,weather,visible=()=>true,reduce=false,quality=1){
+  const tr=c.getTransform(),ratio=Math.sqrt(Math.abs(tr.a*tr.d-tr.b*tr.c)),map=scene.map;
+  if(ratio>.85){
+    if(scene.motionLayer){scene.motionLayer.width=scene.motionLayer.height=0;scene.motionLayer=null;}
+    paintLandscapeMotion(c,scene,s,images,t,weather,visible,reduce,quality);return;
+  }
+  const scale=Math.min(.85,Math.max(.22,Math.ceil(ratio*10)/10),1800/map.width,1500/map.height);
+  const w=Math.max(1,Math.ceil(map.width*scale)),h=Math.max(1,Math.ceil(map.height*scale));
+  const tick=reduce?0:Math.floor(t*(quality<.65?7:10));
+  const key=[scene.buildingKey,Math.floor(s.clean),images.detailReady,images.animated?.width||0,Math.round(scale*10),tick].join("/");
+  if(!scene.motionLayer||scene.motionLayer.width!==w||scene.motionLayer.height!==h){
+    if(scene.motionLayer)scene.motionLayer.width=scene.motionLayer.height=0;
+    scene.motionLayer=makeCanvas(w,h);scene.motionKey="";
+  }
+  if(scene.motionKey!==key){
+    const g=scene.motionLayer.getContext("2d");g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,w,h);
+    g.scale(w/map.width,h/map.height);g.imageSmoothingQuality="high";
+    paintLandscapeMotion(g,scene,s,images,t,weather,()=>true,reduce,quality);scene.motionKey=key;
+  }
+  c.drawImage(scene.motionLayer,0,0,map.width,map.height);
 }
 
 // El núcleo utiliza dos ilustraciones de gran detalle con piezas móviles superpuestas

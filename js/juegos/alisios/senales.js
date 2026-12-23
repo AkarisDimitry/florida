@@ -20,6 +20,7 @@ export const shapes={
   burst:"M2 20l9-9M5 22l9-9M9 9l6-6M12 10l6-6M15 12l6-6M18 15l4-4",
   blast:"M12 2l3 6 6-3-3 6 5 3-6 2 2 6-7-4-5 4 1-6-6-2 6-3-2-6 5 3Z",
   pulse:"M2 12h4l2-6 4 12 3-12 3 6h4",
+  boost:"M4 17l8-8 8 8M4 10l8-8 8 8M12 13v9",
   speed:"M2 4l9 8-9 8M12 4l9 8-9 8",
   pierce:"M3 12h18M14 5l7 7-7 7M6 3v18M11 3v18",
   radar:"M12 22V11M8 22h8M12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 15a9 9 0 1 1 12 0M3 5l3 3",
@@ -50,7 +51,7 @@ export const shapes={
   arrow:"M3 12h18M14 5l7 7-7 7"
 };
 const paths=new Map();
-const glowMotion=new Set(["network","gear","vortex","combo","faction","prototype","spark","clock"]);
+const glowMotion=new Set(["boost","scope","cold","air","blast","shield","network","gear","vortex","combo","faction","prototype","spark","clock"]);
 export function signalIcon(k,color="#e7d4a1",label="",size=22,anim=true){
   const path=shapes[k]||shapes.flag;
   return '<span class="al-signal-icon'+(anim?' motion':'')+(glowMotion.has(k)?' orbit':'')+'" style="--signal:'+color+';--is:'+size+'px"'+
@@ -67,5 +68,10 @@ export function drawSignal(c,k,x,y,size,color,t=0,style="normal"){
     if(isWarning){c.beginPath();c.arc(0,0,15,0,Math.PI*1.18);c.strokeStyle="#ffdd91";c.lineWidth=1.1;c.rotate(t*.8);c.stroke();c.rotate(-t*.8);}
   }
   c.translate(-10,-10);c.scale(20/24,20/24);c.lineWidth=plain?2.4:1.9;c.lineCap="round";c.lineJoin="round";
-  c.strokeStyle=color;c.stroke(paths.get(k));c.restore();
+  c.strokeStyle=color;c.stroke(paths.get(k));
+  if(k==="scope"||k==="blast"||k==="cold"||k==="boost"){
+    const f=(t*.9)%1;
+    c.globalAlpha*=1-f;c.beginPath();c.arc(12,12,3+f*10,0,Math.PI*2);c.stroke();
+  }
+  c.restore();
 }

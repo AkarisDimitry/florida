@@ -1,4 +1,4 @@
-import {maps} from "./mapas.js";
+import {maps,dice} from "./mapas.js";
 // El reloj de simulación gobierna el ambiente en todos los clientes, también al reanudar.
 export const cycles=[
   ["Día","#ffdb87",0,0],["Ocaso","#ec7251",.12,-3],
@@ -13,7 +13,30 @@ export const weather=[
   ["Tormenta","Rayo +8 % · velocidad enemiga −3 %.",4]
 ];
 const skies=[[0,2,4,1],[2,0,5,1],[3,1,0,5],[0,1,2,5],[4,2,0,3],[5,0,4,1],[1,4,2,5],[5,2,3,0]];
+// Cada bloque meteorológico empieza en una oleada y dura de tres a seis.
+const climateCache=new Map();
+export function roundClimate(s,wave=Math.max(1,s.wave+(s.phase==="plan"?1:0))){
+  const key=s.seed+":"+s.map,sector=maps[s.map].sector;
+  let entry=climateCache.get(key);
+  if(!entry){
+    entry={random:dice(s.seed^Math.imul(s.map+1,18971)^0x671ace),blocks:[]};
+    climateCache.set(key,entry);
+    if(climateCache.size>32)climateCache.delete(climateCache.keys().next().value);
+  }
+  const {blocks,random}=entry;
+  while(!blocks.length||blocks.at(-1).end<wave){
+    const previous=blocks.at(-1),start=previous?previous.end+1:1,duration=3+Math.floor(random()*4);
+    const options=[...new Set(skies[sector])].filter(sky=>sky!==previous?.sky);
+    blocks.push({start,end:start+duration-1,duration,sky:options[Math.floor(random()*options.length)],phase:(blocks.length%4)});
+  }
+  return blocks.find(b=>b.end>=wave);
+}
 export function climate(s){
+  if(s.rules>=7){
+    const block=roundClimate(s),phase=s.players?.some(p=>p.tactical===76)&&s.phase==="battle"?2:block.phase;
+    const sky=block.sky;
+    return {...block,phase,sky,range:cycles[phase][3]-(sky===4?3:0),speed:[1,.96,1.04,1,1,.97][sky]};
+  }
   const phase=s.players?.some(p=>p.tactical===76)&&s.phase==="battle"?2:Math.floor(s.clock/500)%4,sector=maps[s.map].sector;
   const sky=s.ops?.event?.id===0&&s.ops.event.active?5:skies[sector][(Math.floor(s.clock/380)+s.seed%4)%4];
   return {phase,sky,range:cycles[phase][3]-(sky===4?3:0),speed:[1,.96,1.04,1,1,.97][sky]};

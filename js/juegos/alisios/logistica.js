@@ -1,5 +1,5 @@
 import {dist} from "./mapas.js";
-import {towers,elements} from "./catalogo.js";
+import {towers,elements,basicRole} from "./catalogo.js";
 import {canConnect} from "./ingenieria.js";
 
 export const roles=[
@@ -127,7 +127,28 @@ export function networkFor(s){
       const list=pairs.get(x.site)||[];list.push({...pair,other:y});pairs.set(x.site,list);
     }
   }
-  const result={nodes,pairs,edges,links,capacity:Math.floor(capacity),demand,efficiency:demand?delivered/demand:0};
+  // Las rutas físicas enlazan la fuente próxima con el consumidor de la misma red.
+  const materials=[];
+  if(s.rules>=7){
+    for(const b of consumers.concat(infrastructure).filter(b=>[1,2,5].includes(b.work))){
+      for(const kind of b.work===2?[0,1]:[0]){
+        const sources=consumers.filter(a=>a.work===kind&&dist(a,b)<510&&canConnect(s,a,b));
+        sources.sort((a,d)=>dist(a,b)-dist(d,b)||a.site-d.site);
+        const a=sources[0];
+        if(a)materials.push({a,b,kind,efficient:nodes.get(a.site)?.powered&&nodes.get(b.site)?.powered&&nodes.get(a.site).id===nodes.get(b.site).id});
+      }
+    }
+  }
+  const supports=[],supportCount=new Map();
+  if(s.rules>=8){
+    const amplifiers=guns.filter(a=>basicRole(a.type,s.rules)===5);
+    for(const b of guns.filter(a=>basicRole(a.type,s.rules)!==5)){
+      const nearby=amplifiers.filter(a=>dist(a,b)<=260).sort((a,d)=>dist(a,b)-dist(d,b)||a.site-d.site).slice(0,2);
+      supportCount.set(b.site,nearby.length);
+      for(const a of nearby)supports.push({a,b,online:true});
+    }
+  }
+  const result={nodes,pairs,edges,links,materials,supports,supportCount,capacity:Math.floor(capacity),demand,efficiency:demand?delivered/demand:0};
   cache.set(s,{expires,result});return result;
 }
 export function networkBonus(s,b){
@@ -135,7 +156,7 @@ export function networkBonus(s,b){
   return {power:node?.power||0,rate:node?.powered?Math.round(12*node.mult):0,
     damage:pairs.length?Math.max(...pairs.map(q=>q.allied?18:11)):0,
     cadence:pairs.length?Math.max(...pairs.map(q=>q.online?12:6)):0,
-    links:pairs.length,efficiency:node?.efficiency||0};
+    links:pairs.length,supportCount:graph.supportCount?.get(b.site)||0,efficiency:node?.efficiency||0};
 }
 export function canCombo(s,p,a,b){
   if(s.phase!=="battle"||p.ready||!a||!b||a.owner!==p.id)return null;
@@ -146,6 +167,10 @@ export function canCombo(s,p,a,b){
 export function comboCooldown(s,pair){
   const a=s.players[pair.a.owner],b=s.players[pair.b.owner];
   return Math.round(780*(a.tactical===81||b.tactical===81?.5:1)*(pair.allied?.72:1)*(a.tech.includes(19)||b.tech.includes(19)?.75:1)*(a.tech.includes(27)||b.tech.includes(27)?.8:1));
+}
+export function materialBonus(s,b){
+  if(s.rules<7)return 0;
+  return .15*networkFor(s).materials.filter(r=>r.b.site===b.site&&r.efficient).length;
 }
 export function productionNetwork(s,b){
   const node=networkFor(s).nodes.get(b.site);

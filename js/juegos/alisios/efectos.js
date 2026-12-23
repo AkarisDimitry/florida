@@ -246,7 +246,7 @@ export function combatEffects(map,geometry,sound,disturb,reduce=false){
     const angle=kind==="impact"?f.angle??(f.dir||0)*TAU/16:(f.dir||0)*TAU/16;
     const important=kind==="death"||f.explosive||f.boss!=null;
     const duplicate=!important&&sequences.find(q=>q.kind===kind&&q.id===id&&q.target===f.id&&Math.abs(q.start-now)<90);
-    if(!duplicate)sequences.push({kind,id,x:f.x,y:f.y,z:f.z,r,life,start:now,angle,important,seed:f.n,target:f.id});
+    if(!duplicate)sequences.push({kind,id,x:f.x,y:f.y,z:f.z,r,life,start:now,angle,important,seed:f.n,target:f.id,theme:kind==="death"?(family(f)==="mutant"?2:family(f)==="diesel"||f.boss!=null?0:-1):f.explosive?[1,1,2,0,3][f.el??0]:-1});
     const cap=Math.round(95*quality+30);
     if(sequences.length>cap){
       const index=sequences.findIndex(q=>!q.important);
@@ -467,6 +467,7 @@ export function combatEffects(map,geometry,sound,disturb,reduce=false){
       }else if(p.kind==="spark"||p.kind==="ember"){
         const prevFlight=Math.max(0,flight-.055),pastDrift=prevFlight/(1+p.drag*prevFlight)*1.04,q=pos({x:p.x+p.vx*pastDrift,y:p.y+p.vy*pastDrift});
         const prevZ=Math.max(0,p.z0+p.vz*prevFlight-.5*p.gravity*prevFlight*prevFlight);
+        c.save();c.globalAlpha*=.22;line(c,q.x,q.y-prevZ*.61,u.x,v,p.col,r*2.5+2);c.restore();
         line(c,q.x,q.y-prevZ*.61,u.x,v,p.col,r*.85+1);
         if(p.seed>.4)line(c,mix(q.x,u.x,.52),mix(q.y-prevZ*.61,v,.52),u.x,v,"#fff7c8",Math.max(.8,r*.35));
         if(p.kind==="ember")oval(c,u.x,v,r*.66,r*.61,p.col);
@@ -496,13 +497,14 @@ export function combatEffects(map,geometry,sound,disturb,reduce=false){
     for(const f of sequences){
       if(now<f.start||!visible(f,f.r))continue;
       const p=pos(f),k=bound((now-f.start)/(f.life*1000),0,.999);
-      const im=images.fx(f.kind,f.id);
+      const fresh=f.theme>=0?images.burst?.(f.theme,f.seed%8):null;
+      const im=fresh||images.fx(f.kind,f.id);
       if(im){
         // El atlas contiene veinte cuadros RGBA. Se conserva orientación para
         // las estelas sin volcar la iluminación vertical de los cuerpos.
         c.save();c.translate(p.x,p.y);
         if(f.kind==="impact"&&[1,5,9,13].includes(f.id>>1))c.rotate(f.angle+(c.canvas.dataset.vertical==="yes"?Math.PI*.5:0));
-        flipbook(c,im,k*20,0,-f.r*.07,f.r,f.r,5,4);c.restore();
+        flipbook(c,im,k*(fresh?32:20),0,-f.r*.07,f.r*(fresh?1.18:1),f.r*(fresh?1.18:1),fresh?8:5,4);c.restore();
       }else if(k<.20)addLight(c,p,f.r*.42,"#ffd7a1",.36*(1-k*5));
     }
     drawParticles(c,now,pos,visible,wind);
@@ -652,7 +654,12 @@ function drawSignal(c,f,a,pos,map,reduce){
     c.restore();return;
   }else if(f.type==="power"){
     const e=pos(map.end);
-    oval(c,e.x,e.y,1500*k,1320*k,null,color,Math.max(1,23*(1-k)));
+    c.globalAlpha*=.42;
+    c.setLineDash([25,12]);
+    oval(c,e.x,e.y,1500*k,1320*k,null,color,Math.max(1,6*(1-k)));
+    c.setLineDash([]);
+    c.globalAlpha*=.45;
+    oval(c,e.x,e.y,Math.max(1,1500*k-18),Math.max(1,1320*k-18),null,color,2);
   }else if(["build","upgrade","ultimate"].includes(f.type)){
     addLight(c,p,93,color,(1-k)*.58);
     for(let i=0;i<3;i++)oval(c,p.x,p.y-91*k+i*17,33+28*k,13+4*k,null,i%2?color:cream,3.8);

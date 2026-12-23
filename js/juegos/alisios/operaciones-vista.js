@@ -6,6 +6,8 @@ import {drawHeatmap} from "./cartografia.js";
 import {isTower,WORK,crew} from "./catalogo.js";
 import {staticTile,allTilesReady} from "./tiles.js";
 import {clanStyles,modern} from "./identidad.js";
+import {resourceSites} from "./entorno.js";
+import {harvestForecast} from "./motor.js";
 import {drawSignal} from "./senales.js";
 import {biomeForecast,biomePrepared,biomeOf} from "./biomas.js";
 
@@ -64,9 +66,124 @@ function waterBasin(c,patch,images,t){
     c.strokeStyle="#cff5d8";c.lineWidth=2;c.stroke();c.restore();
   }
 }
-export function drawOpsGround(c,s,ui,now,image,visible,images){
+function tileLink(c,image,key,a,b,t){
+  const horizontal=Math.abs(b.x-a.x)>=Math.abs(b.y-a.y),dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+  if(length<1)return;
+  const im=image(key),row=horizontal?dx>=0?0:2:dy<0?1:3,frame=Math.floor(t*12)%8;
+  if(!im){trace(c,[a,b],"#819b8f",7);return;}
+  const cell=im.width/8,n=Math.max(1,Math.ceil(length/52)),span=length/n;
+  for(let i=0;i<n;i++){
+    const f=(i+.5)/n,x=a.x+dx*f,y=a.y+dy*f;
+    const w=horizontal?span+1:52,h=horizontal?52:span+1;
+    c.drawImage(im,frame*cell,row*cell,cell,cell,x-w/2,y-h/2,w,h);
+  }
+}
+function routedLink(c,image,key,a,b,t){
+  const corner={x:b.x,y:a.y};
+  tileLink(c,image,key,a,corner,t);tileLink(c,image,key,corner,b,t);
+  if(a.x!==b.x&&a.y!==b.y){
+    const [kind,clan]=key.split("/")[1].split("-"),row=b.x>a.x?(b.y<a.y?0:1):(b.y<a.y?3:2);
+    const im=image("simplicidad/"+kind+"-codo-"+clan);
+    if(im){const size=im.width/8;c.drawImage(im,Math.floor(t*12)%8*size,row*size,size,size,corner.x-26,corner.y-26,52,52);}
+  }
+  if(t>0&&key.includes("/cable-")){
+    const first=Math.abs(b.x-a.x),second=Math.abs(b.y-a.y),length=first+second;
+    if(length>0){
+      const phase=(t*110+(a.site||0)%120)%length;
+      const x=phase<=first?a.x+Math.sign(b.x-a.x)*phase:b.x;
+      const y=phase<=first?a.y:a.y+Math.sign(b.y-a.y)*(phase-first);
+      circle(c,x,y,7,"#b9fff8","#234e4c",1.8);
+      circle(c,x,y,3,"#ffffff");
+    }
+  }
+  return corner;
+}
+function routesForMaterials(c,s,graph,image,visible,t,forecast){
+  const {flows}=forecast||harvestForecast(s);
+  for(const {a,b,kind} of graph.materials||[]){
+      const f=flows.get(b.site),color=kind===0?"#70d8ff":"#a8ea74";
+      if(!flows.get(a.site)?.[kind===0?"water":"food"]||!f?.[kind===0?"waterUsed":"foodUsed"]||!visible(a,510)&&!visible(b,510))continue;
+      const key="simplicidad/cinta-"+(s.players[b.owner].pilot%5);
+      const bend=routedLink(c,image,key,a,b,t),first=Math.hypot(bend.x-a.x,bend.y-a.y),second=Math.hypot(b.x-bend.x,b.y-bend.y),length=first+second;
+      for(let i=0;i<Math.max(1,Math.ceil(length/90));i++){
+        const d=(t*54+i*90)%length,p=d<=first?{x:a.x+(bend.x-a.x)*d/Math.max(1,first),y:a.y}:{x:b.x,y:bend.y+(b.y-bend.y)*(d-first)/Math.max(1,second)};
+        // Carga visible en movimiento, con carcasa y brillo sobre la cinta.
+        c.save();c.translate(p.x,p.y);
+        c.fillStyle="#243b39";c.fillRect(-8,-5,16,11);
+        c.fillStyle=color;c.fillRect(-6,-7,12,10);
+        c.fillStyle="#e7f7d2";c.fillRect(-4,-6,7,2);c.restore();
+      }
+  }
+}
+function perimeter(c,s,image,visible,t){
+  if(!s.endless)return;
+  const map=mapFor(s),r=s.territory,center=map.end,clan=s.players[0].pilot%5,n=Math.max(12,Math.ceil(2*Math.PI*r/64));
+  c.save();circle(c,center.x,center.y,r,"#68ca8b08","#9bd7a570",4);
+  for(let i=0;i<n;i++){
+    const a=i/n*tau,p={x:center.x+Math.cos(a)*r,y:center.y+Math.sin(a)*r};
+    if(!visible(p,80))continue;
+    const im=image("simplicidad/valla-"+clan);
+    if(im){const size=im.width/8,row=(Math.round((a+Math.PI/2)/(Math.PI/2))%4+4)%4;c.drawImage(im,Math.floor(t*3)%8*size,row*size,size,size,p.x-31,p.y-31,62,62);}
+  }
+  c.restore();
+}
+// Baldosas hexagonales alineadas a la conexión física. Su tono indica
+// la facción propietaria y el sombreado deja visible el suelo original.
+const pavingCache=new WeakMap();
+function networkPaving(c,s,graph,visible){
+  let paths=pavingCache.get(graph);
+  if(!paths){
+    const cells=new Map(),radius=24,dx=Math.sqrt(3)*radius,dy=radius*1.5;
+    for(const edge of [...graph.edges,...graph.links,...(graph.supports||[])]){
+      const {a,b}=edge,energized=edge.power??edge.online;
+      const color=clanStyles[crew[s.players[a.owner].pilot].faction].color;
+      const add=(x,y)=>{
+        const row=Math.round(y/dy),col=Math.round(x/dx-row*.5),key=col+":"+row;
+        if(!cells.has(key)||energized)cells.set(key,{x:dx*(col+row*.5),y:row*dy,color,energized});
+      };
+      const bend={x:b.x,y:a.y};
+      for(const [u,v] of [[a,bend],[bend,b]]){
+        const n=Math.max(1,Math.ceil(Math.hypot(v.x-u.x,v.y-u.y)/(radius*.68)));
+        for(let i=0;i<=n;i++){
+          const f=i/n,x=u.x+(v.x-u.x)*f,y=u.y+(v.y-u.y)*f;
+          add(x,y);add(x+dx*.65,y);add(x-dx*.65,y);add(x,y+dy*.70);add(x,y-dy*.70);
+        }
+      }
+    }
+    const groups=new Map();
+    for(const q of cells.values()){
+      const key=q.color+":"+q.energized;
+      let entry=groups.get(key);
+      if(!entry){entry={path:new Path2D(),color:q.color,energized:q.energized};groups.set(key,entry);}
+      for(let j=0;j<6;j++){const angle=(j+.5)*Math.PI/3,x=q.x+Math.cos(angle)*(radius-2),y=q.y+Math.sin(angle)*(radius-2);if(j)entry.path.lineTo(x,y);else entry.path.moveTo(x,y);}
+      entry.path.closePath();
+    }
+    paths=[...groups.values()];pavingCache.set(graph,paths);
+  }
+  c.save();c.lineJoin="round";
+  for(const q of paths){
+    c.fillStyle=q.color+(q.energized?"29":"12");c.fill(q.path);c.strokeStyle=q.color+(q.energized?"72":"38");c.lineWidth=1.7;c.stroke(q.path);
+  }
+  c.restore();
+}
+export function drawResourceSites(c,s,t,visible,images){
+  for(const node of resourceSites(s)){
+    if(!visible(node,120))continue;
+    const used=s.ops.recovered?.[node.id]!=null;
+    const im=images.detail?.((node.id+mapFor(s).sector)%8,0);
+    c.save();c.globalAlpha=used?.66:1;
+    if(im){
+      const columns=im.width/im.height>1.5?10:4,size=im.width/columns;
+      c.drawImage(im,0,0,size,size,node.x-48,node.y-80,96,96);
+    }
+    drawSignal(c,used?"check":node.icon,node.x,node.y+15,30,node.color,t,used?"plain":"normal");
+    c.restore();
+  }
+}
+export function drawOpsGround(c,s,ui,now,image,visible,images,forecast){
   if(!s.ops)return;
   const t=now/1000,routes=activeRoutes(s);
+  perimeter(c,s,image,visible,t);
   for(const patch of s.ops.terrain){
     if(!visible(patch,550))continue;
     const v=patch.type;
@@ -99,9 +216,14 @@ export function drawOpsGround(c,s,ui,now,image,visible,images){
   }
   if(ui.showNet!==false){
     const graph=networkFor(s);
+    if(s.rules>=7)networkPaving(c,s,graph,visible);
     for(const {a,b,power,efficiency} of graph.edges){
       if(!visible(a,440)&&!visible(b,440))continue;
       const theme=clanStyles[crew[s.players[a.owner].pilot].faction];
+      if(s.rules>=7){
+        c.save();c.globalAlpha=power?Math.max(.45,efficiency):.42;
+        routedLink(c,image,"simplicidad/cable-"+(s.players[a.owner].pilot%5),a,b,power?t:0);c.restore();continue;
+      }
       // Carcasa física con articulaciones, canal de luz y corriente direccional.
       trace(c,[{x:a.x+4,y:a.y+7},{x:b.x+4,y:b.y+7}],"#14212a91",18);
       trace(c,[a,b],"#24282a",15);trace(c,[a,b],power?theme.line:"#846b51",10);
@@ -119,6 +241,7 @@ export function drawOpsGround(c,s,ui,now,image,visible,images){
       circle(c,a.x,a.y,8,"#20363b",power?theme.line:"#a88963",2);
       circle(c,b.x,b.y,8,"#20363b",power?theme.line:"#a88963",2);
     }
+    if(s.rules>=7)routesForMaterials(c,s,graph,image,visible,t,forecast);
     if(ui.site!=null){
       const existing=s.buildings.find(b=>b.site===ui.site),spot=siteAt(mapFor(s),ui.site);
       const candidate=existing||(spot&&ui.build!=null?{...spot,site:spot.id,owner:ui.seat,lv:1,work:isTower(ui.build)?null:ui.build-WORK,on:true}:null);
@@ -130,8 +253,13 @@ export function drawOpsGround(c,s,ui,now,image,visible,images){
         if(!existing)for(const link of connectionCandidates(s,candidate).slice(0,12))trace(c,[candidate,link.b],link.powered?"#acffdc":"#e0be83",4,[12,8]);
       }
     }
+    for(const {a,b} of graph.supports||[]){
+      if(!visible(a,270)&&!visible(b,270))continue;
+      c.save();c.globalAlpha=.85;routedLink(c,image,"simplicidad/cable-"+(s.players[a.owner].pilot%5),a,b,t);c.restore();
+    }
     for(const pair of graph.links){
       if(!visible(pair.a,280)&&!visible(pair.b,280))continue;
+      if(s.rules>=7){c.save();c.globalAlpha=pair.online?.73:.42;routedLink(c,image,"simplicidad/cable-"+(s.players[pair.a.owner].pilot%5),pair.a,pair.b,pair.online?t:0);c.restore();continue;}
       c.save();c.lineDashOffset=t*45;trace(c,[pair.a,pair.b],pair.rule.color+(pair.allied?"cd":"a0"),pair.online?4:2,[9,14]);c.restore();
       if(pair.online)circle(c,(pair.a.x+pair.b.x)/2,(pair.a.y+pair.b.y)/2,11,"#173f45",pair.rule.color,3);
     }
@@ -141,10 +269,10 @@ export function drawOpsGround(c,s,ui,now,image,visible,images){
     if(event&&!event.resolved&&visible(event,event.r+100)){
       const spec=biomeOf(s),good=event.active?event.mitigated:biomePrepared(s,event),color=good?"#8ee5c1":spec.color;
       c.save();
-      const opacity=event.active?.18:.08;
+      const opacity=event.active?.10:.035;
       circle(c,event.x,event.y,event.r,color+Math.round(opacity*255).toString(16).padStart(2,"0"));
       c.lineDashOffset=-t*36;c.setLineDash([19,12]);
-      circle(c,event.x,event.y,event.r,null,color,5);c.setLineDash([]);
+      circle(c,event.x,event.y,event.r,null,color+"85",2.5);c.setLineDash([]);
       for(let i=0;i<6;i++){
         const a=i*tau/6+t*.12,r=event.r*(event.active?.78+.10*Math.sin(t*2+i):.88);
         drawSignal(c,spec.icon,event.x+Math.cos(a)*r,event.y+Math.sin(a)*r,29,color,t,"plain");

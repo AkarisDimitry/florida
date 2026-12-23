@@ -1,10 +1,13 @@
 // Iluminación y tiempo atmosférico. La capa de partículas queda delante de la escena;
 // las brumas lejanas, detrás de torres y convoyes.
 import {climate} from "./doctrina.js";
+import {at} from "./mapas.js";
 import {TAU,bound,smooth,mix,hash,oval,line,path,flipbook,halo,makeCanvas} from "./pintura.js";
 
 export function weatherAt(s){
-  const current=climate(s),previous=climate({...s,clock:Math.max(0,s.clock-380)});
+  const current=climate(s);
+  if(s.rules>=7)return {...current,previousSky:current.sky,blend:1};
+  const previous=climate({...s,clock:Math.max(0,s.clock-380)});
   return {...current,previousSky:previous.sky,blend:s.clock<380?1:smooth((s.clock%380)/54)};
 }
 export function windAt(w,t){
@@ -14,7 +17,14 @@ export function windAt(w,t){
 }
 export function lighting(c,s,w,h,reduce=false){
   const weather=weatherAt(s),phase=weather.phase;
-  const blend=s.clock<500?1:smooth(s.clock%500/95);
+  if(s.rules>=7){
+    // La noche ilumina por capas: terreno con ambiente azul frío, superficies
+    // emisivas y focos en el suelo. Las unidades se dibujan después, nítidas.
+    const strength=[0,.24,.66,.30][phase];
+    if(!strength)return;
+    c.save();c.globalCompositeOperation="multiply";c.globalAlpha=strength;c.fillStyle=phase===2?"#344c73":"#a47565";c.fillRect(0,0,w,h);c.restore();return;
+  }
+  const blend=s.rules>=7||s.clock<500?1:smooth(s.clock%500/95);
   const previous=(phase+3)%4;
   const colors=["#f4dfb3","#b47a74","#223253","#6e709e"];
   const opacity=[.035,.22,.67,.22];
@@ -42,6 +52,7 @@ function cloud(c,im,x,y,t,size,opacity,smoke=false,animatedDust=false){
 }
 function farLayer(c,map,t,weather,range,images,quality,reduce,sky,weight){
   if(weight<.01)return;
+  if(weather.duration)return; // Las nubes se proyectan únicamente como sombras.
   const windy=sky===2||sky===4,storm=sky===5;
   const fog=map.sector===1||map.sector===2||storm||sky===1;
   const haze=sky===0?(.08+(map.sector===4?.05:0)):storm?.24:windy?.16:sky===1?.14:.10;
@@ -191,7 +202,25 @@ function cloudMask(seed){
   cloudMasks.set(seed,im);return im;
 }
 const cloudDensity=[.38,1.12,.84,.96,.72,.55,.78,.64];
-export function cloudShadows(c,map,t,weather,visible,quality=1,reduce=false){
+export function cloudShadows(c,map,t,weather,visible,quality=1,reduce=false,images={}){
+  if(weather.duration){
+    if(weather.phase===2)return;
+    // Proyección atmosférica en coordenadas de pantalla. El zoom de la cámara
+    // cambia el terreno visto bajo la nube, pero no su escala ni velocidad.
+    const width=c.canvas.width,height=c.canvas.height,time=reduce?0:t;
+    const count=Math.max(3,Math.round(5*cloudDensity[map.sector]));
+    c.save();c.setTransform(1,0,0,1,0,0);
+    c.globalCompositeOperation="multiply";
+    c.globalAlpha=weather.sky===1||weather.sky===5?.31:.25;
+    for(let i=0;i<count;i++){
+      const size=width*(.26+.24*hash(map.id+i*19)),speed=width*(.005+i*.0008);
+      const x=wrap(hash(map.id*97+i*37)*(width+size)+time*speed,width+size)-size;
+      const y=wrap(hash(map.id+i*43)*(height+size*.5)+time*speed*.16,height+size*.5)-size*.25;
+      const shadow=images.cloud?.(map.sector+i,true)||cloudMask((i+map.sector*3)%13);
+      c.drawImage(shadow,x,y,size,size*.53);
+    }
+    c.restore();return;
+  }
   if(weather.phase===2)return;
   const density=cloudDensity[map.sector],n=Math.max(2,Math.round((map.large?8:5)*density*quality));
   const storm=weather.sky===5||weather.sky===1;
@@ -201,7 +230,8 @@ export function cloudShadows(c,map,t,weather,visible,quality=1,reduce=false){
     const x=wrap(hash(map.id*97+i*37)*map.width+time*(11+4*i),map.width+size)-size*.5;
     const y=wrap(hash(map.id+i*43)*map.height+time*(4+i*.4),map.height+size)-size*.5;
     if(!visible({x,y},size))continue;
-    c.drawImage(cloudMask((i+map.sector*3)%13),x-size/2,y-size*.31,size,size*.62);
+    const im=weather.duration?images.cloud?.(map.sector+i,true):null;
+    c.drawImage(im||cloudMask((i+map.sector*3)%13),x-size/2,y-size*.31,size,size*.62);
   }
   c.restore();
 }
@@ -215,6 +245,29 @@ export function sceneLights(c,s,map,weather,t,pos,visible,quality,reduce){
   const night=weather.phase===2?1:weather.phase===1?.42:weather.phase===3?.33:0;
   if(!night)return;
   const colors=["#7dffcf","#5ebcff","#d9ef72","#ff9e52","#c6a0ff"],flicker=reduce?1:.9+.10*Math.sin(t*4.1);
+  if(s.rules>=7){
+    c.save();c.globalCompositeOperation="screen";
+    const pool=(p,r,color,power=1,beam=null)=>{
+      if(!visible(p,r))return;
+      const q=pos(p);c.globalAlpha=night*power*flicker*.82;
+      c.drawImage(lightMask(color),q.x-r,q.y-r*.62,r*2,r*1.24);
+      c.globalAlpha=night*power*.68;c.drawImage(lightMask("#ffe7b0"),q.x-r*.44,q.y-r*.28,r*.88,r*.56);
+      if(beam!=null){
+        const angle=beam*TAU/16,length=r*1.8,dx=Math.cos(angle),dy=Math.sin(angle);
+        const g=c.createLinearGradient(q.x,q.y,q.x+dx*length,q.y+dy*length);
+        g.addColorStop(0,"#ffecc680");g.addColorStop(1,"#ffecc600");
+        c.globalAlpha=night*.32;c.beginPath();c.moveTo(q.x,q.y);
+        c.lineTo(q.x+Math.cos(angle-.24)*length,q.y+Math.sin(angle-.24)*length);
+        c.lineTo(q.x+Math.cos(angle+.24)*length,q.y+Math.sin(angle+.24)*length);
+        c.closePath();c.fillStyle=g;c.fill();
+      }
+    };
+    pool(map.end,310,"#a1ebbd",1);
+    for(const b of s.buildings){if(!b.on||b.outage>s.clock)continue;pool(b,b.work===3?185:b.work==null?95:120,colors[s.players[b.owner].pilot%5],b.work===3?1:.76,b.work==null?b.dir:null);}
+    for(const lane of map.lanes)for(let length=135;length<lane.length;length+=reduce?520:360)pool(at(lane,length),70,"#f5c89a",.48);
+    for(const o of s.ops?.objectives||[])pool(o,130,"#acffdb",.8);
+    c.restore();return;
+  }
   c.save();c.globalCompositeOperation="screen";
   const add=(p,r,color,alpha)=>{
     if(!visible(p,r))return;

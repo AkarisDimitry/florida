@@ -1,20 +1,21 @@
-import { crew,difficulty,facilities,powers,reactions,towers,canBuildWeapon,buildPrice,isTower,WORK } from "./catalogo.js";
+import { crew,difficulty,facilities,powers,reactions,towers,canBuildWeapon,basicRole,buildPrice,isTower,WORK } from "./catalogo.js";
 import { machines,bosses,has,survivors,family } from "./bestiario.js";
 import { dice,maps,at,dist,terrainPower,siteAt,spacing,joinRadius ,mapFor} from "./mapas.js";
 import { offer,pick } from "./cartas.js";
+import {recover,environmentBonus} from "./entorno.js";
 import {registerInstallation,credit,retireInstallation,recordInstallations} from "./registro-torres.js";
 import {impactId,projectileLife,explosives} from "./efectos-catalogo.js";
 
 import { climate, weather, techs, learned, canStudy, policies, income } from "./doctrina.js";
 import {activeRoute,effectiveSoil,terrainMotion,applyEngineering,works} from "./ingenieria.js";
-import {networkBonus,networkFor,productionNetwork,invalidateNetwork,roles,canCombo,comboCooldown,requestTypes} from "./logistica.js";
+import {networkBonus,networkFor,productionNetwork,materialBonus,invalidateNetwork,roles,canCombo,comboCooldown,requestTypes} from "./logistica.js";
 import {createOperation,wavesOf,spawnDuration,timeLimit,timedBoundary,missionSatisfied,missionFailure,operationFailure,
   repairObjectives,updateMission,heatCredit,analyze,adaptQueue,nextIncident,incidentActive,incidentStep,
   bossStage,bossStages,weakness,resistance,endurance,timed,planBreak} from "./operaciones.js";
 import {modern,specialty,specialtyIndex,specialtyDamage,cardDamage} from "./identidad.js";
 import {biomeOf,startBiome,biomeStep,biomeMotion,biomeRange,inBiome,biomeActive} from "./biomas.js";
 import {elements} from "./catalogo.js";
-export const TICK=20, REV=6, BREAK=6*TICK;
+export const TICK=20, REV=8, BREAK=6*TICK;
 export const targets=["Primero","Más fuerte","Último","Menos vida","Más cerca",
   "Jefes","Aéreos","Apoyo","Escudados","Más veloz","Humanos","Mutantes","Autómatas","Vulnerable","Elevados","Inmovilizados"];
 export const clamp=(a,x,b)=>Math.min(b,Math.max(a,x));
@@ -43,10 +44,10 @@ export function create(cfg={}){
   const {seed=1,map=0,level=1,pilots=[0]}=cfg;
   if(!Number.isInteger(seed)||!maps[map]||!difficulty[level]||!Number.isInteger(map)||!Number.isInteger(level)
     ||pilots.length<1||pilots.length>4||pilots.some(v=>!Number.isInteger(v)||!crew[v]))throw Error("Expedición inválida");
-  const rules=cfg.rules===5?5:6,world=mapFor({map,rules});
+  const rules=cfg.rules===5?5:cfg.rules===8?8:cfg.rules===7?7:6,world=mapFor({map,rules,minutes:cfg.minutes});
   const players=pilots.map((pilot,id)=>({pilot,id,cash:248+world.tier*12+world.budget,deck:{},mod:{},choice:[],ready:false,
     policy:0,tech:[],points:1,kills:0,damage:0,spin:0,rush:0,boost:0,power:[0,0,0],rerolls:0}));
-  const s={rev:REV,rules,map,seed:seed>>>0,level,players,clock:0,phase:"plan",wave:0,wait:0,
+  const s={rev:REV,rules,map,...(rules>=7&&cfg.minutes===360?{endless:true,territory:510,claimed:[]}:{}),seed:seed>>>0,level,players,clock:0,phase:"plan",wave:0,wait:0,
     life:100,water:10,food:6,clean:0,score:0,kills:0,leaks:0,wind:0,bosses:0,escapedBosses:0,
     history:[],installations:{},nextTower:0,bonus:null,waveLeaks:0,buildings:[],enemies:[],events:[],scars:[],sequence:0,next:0,queue:[],timer:0,cleared:0};
   s.ops=createOperation(s,cfg);
@@ -172,7 +173,7 @@ export function harvest(s,track=false,flows=null){
   }
   const on=kind=>s.buildings.filter(b=>b.work===kind&&b.on&&!(b.outage>s.clock)).sort((a,b)=>a.site-b.site);
   const soil=b=>effectiveSoil(s,b);
-  const economy=(p,b)=>1+(p.role===1?.25:0)+(p.tech.includes(12)?.2:0)+(networkFor(s).nodes.get(b.site)?.efficiency||0)*.18;
+  const economy=(p,b)=>1+(p.role===1?.25:0)+(p.tech.includes(12)?.2:0)+(networkFor(s).nodes.get(b.site)?.efficiency||0)*(s.rules>=7?.4:.18)+materialBonus(s,b);
   const scarcity=incidentActive(s,4)?.8:1;
   for(const b of on(0)){
     const p=s.players[b.owner];
@@ -205,7 +206,7 @@ export function harvest(s,track=false,flows=null){
   if(earning)for(const b of on(5)){
     const p=s.players[b.owner],eff=productionNetwork(s,b);
     if(!eff||water<2){dry++;f(b,{missing:!eff?"network":"water"});continue;}
-    water-=2;const gain=Math.floor((12+7*b.lv)*eff*(p.tech.includes(14)?2:p.tech.includes(12)?1.5:1));
+    water-=2;const gain=Math.floor((12+7*b.lv)*eff*(1+materialBonus(s,b))*(p.tech.includes(14)?2:p.tech.includes(12)?1.5:1));
     extraCash[b.owner]+=gain;f(b,{scrap:gain,waterUsed:2});if(track)credit(s,b.uid,{scrap:gain,waterUsed:2});
   }
   if(earning)for(const p of s.players){
@@ -232,11 +233,15 @@ export function payday(s,p,report=harvestForecast(s)){
 export function output(s,t) {
   const p=s.players[t.owner],m=p.mod,el=fac(p),a=towers[t.type];
   const original=t.soil?t:siteAt(mapFor(s),t.site),site={...original,soil:effectiveSoil(s,original)},sky=climate(s);
-  const fusion=synergy(t),network=networkBonus(s,t);
+  const fusion=synergy(t),network=networkBonus(s,t),role=basicRole(t.type,s.rules),environment=environmentBonus(s,t);
   let bonus=fusion.damage+5*learned(p,10)+terrainPower(site,a.el)+(weather[sky.sky][2]===a.el?8:0)+(p.tech.includes(3)?10:0),
     rate=fusion.rate+(p.tech.includes(4)?14:0)+(m.rate||0)+t.tempo*22,links=0;
-  bonus+=network.power+network.damage+(p.role===2?14:0)+(p.tech.includes(24)&&a.reward?18:0)+(p.supportUntil>s.clock?18:0);
-  rate+=network.rate+network.cadence+(p.role===2?8:0);
+  bonus+=environment.power+network.power+network.damage+(p.role===2?14:0)+(p.tech.includes(24)&&a.reward?18:0)+(p.supportUntil>s.clock?18:0);
+  rate+=environment.rate+network.rate+network.cadence+(p.role===2?8:0);
+  if(s.rules>=8&&role!==5){
+    const boosts=network.supportCount;
+    bonus+=boosts*15;rate+=boosts*10;
+  }
   if(el===2||el===4){
     for(const other of s.buildings){
       if(el===2 && other.work===1&&other.on&&dist(t,other)<=225+(m.roots||0))links++;
@@ -260,15 +265,15 @@ export function output(s,t) {
     if(el===1&&s.water<4)rate-=14;
   }
   if(mapFor(s).sector===7&&site.soil==="relay"&&a.el===4)bonus+=15;
-  const power=Math.round(a.power*(1+.31*(t.lv-1))*pct((m.damage||0)+t.force*27+bonus)*((s.wind>s.clock)?1.5:1)*(t.lv===10?1.5:1));
-  const range=Math.round((a.range+12*learned(p,11)+(m.range||0)+t.sight*36+(site.soil==="wind"?40:0)+
+  const power=Math.round(a.power*(role===5?.35:1)*(1+.31*(t.lv-1))*pct((m.damage||0)+t.force*27+bonus)*((s.wind>s.clock)?1.5:1)*(t.lv===10?1.5:1));
+  const range=Math.round((a.range+environment.range+12*learned(p,11)+(m.range||0)+t.sight*36+(site.soil==="wind"?40:0)+
     (p.tech.includes(6)?22:0)+(p.role===4?20:0)+(p.loadout?.mod===4?18:0)+
     height*(18+(p.pilot===14?15:0)+(m.ambush?22:0))+(m.altitude&&height>=2?65:0))*pct((p.tech.includes(7)?0:sky.range)-
     (incidentActive(s,0)&&!p.tech.includes(22)&&!m.stormshield?18:0)+biomeRange(s,t)));
   const speed=pct(rate)*(p.boost>s.clock?2:1)*(p.rush>s.clock?2:1)*(t.jam ? .7 : 1)*(incidentActive(s,0)&&network.efficiency&&!p.tech.includes(22)&&!m.stormshield?.85:1);
   return {power,rate:speed,range,operational:!modern(s)||!a.reward||network.efficiency>=(m.artifact?1:.5),height,interval:Math.max(2,Math.round(a.cool/speed)),links:links+network.links,bonus,network};
 }
-export const blocked=(s,p)=>!p||s.buildings.some(b=>dist(b,p)<spacing);
+export const blocked=(s,p)=>!p||s.endless&&dist(p,mapFor(s).end)>s.territory||s.buildings.some(b=>dist(b,p)<spacing);
 export const canMerge=(a,b)=>!!a&&!!b&&a!==b&&a.owner===b.owner&&a.work==null&&b.work==null&&
   a.heads.length+b.heads.length<=1&&dist(a,b)<=joinRadius;
 export const components=t=>[t,...t.heads];
@@ -387,6 +392,11 @@ function applyOrder(s,seat,cmd){
     p.cash-=25;p.rerolls++;p.choice=offer(s,seat);return true;
   }
   if(p.choice.length)return false;
+  if(op==="recover"){
+    const node=recover(s,p,v);if(!node)return false;
+    fx(s,{type:"incident",art:10,x:node.x,y:node.y,r:110});
+    tell(s,3,node.name+" recuperado · "+node.benefit);return true;
+  }
   if(op==="power")return integer&&v>=0&&v<=2&&applyPower(s,p,v);
   if(op==="support")return integer&&supportAction(s,p,v,site);
   if(op==="assist")return integer&&assist(s,p,v);
@@ -436,12 +446,16 @@ function applyOrder(s,seat,cmd){
     if(!integer||blocked(s,spot))return false;
     const economic=!isTower(v);
     const ref=economic?facilities[v-WORK]:towers[v];
-    if(!ref||(!economic&&!canBuildWeapon(p,v)))return false;
+    if(!ref||(!economic&&!canBuildWeapon(p,v,s))||economic&&s.rules>=7&&[157,159].includes(v))return false;
     const price=buildPrice(p,v);if(p.cash<price)return false;
     p.cash-=price;
     const uid=registerInstallation(s,v);
     s.buildings.push({uid,soil:spot.soil,gantry:spot.gantry,altitude:modern(s)?spot.altitude:undefined,heads:[],summit:spot.soil==="wind"||modern(s)&&spot.altitude>=2,mark:0,x:spot.x,y:spot.y,owner:seat,site,type:v,work:economic?v-WORK:null,on:true,paid:price,lv:1,outage:0,
       mods:[],tempo:0,force:0,sight:0,target:modern(s)&&!economic?specialty(ref).target:0,dir:0,cd:0,stun:0,jam:false,shots:0,lock:0,streak:0,last:-100,changed:s.clock,...(modern(s)?{builtAt:s.clock}: {})});
+    if(s.endless&&!s.claimed.includes(site)){
+      s.claimed.push(site);const map=mapFor(s);
+      s.territory=Math.min(Math.hypot(map.width,map.height)*.49,510+s.wave*55+s.claimed.length*24);
+    }
     fx(s,{type:"build",site,el:fac(p)});
     return true;
   }
@@ -576,6 +590,7 @@ export function multiplier(s,t,e){
     const a=towers[t.type],connected=!!networkFor(s).nodes.get(t.site)?.powered;
     const near=(e,r)=>nearbyEnemies(s,e,r).filter(q=>q!==e&&alive(q)).length;
     n+=specialtyDamage(s,t,e,a,ratio,near,connected)+cardDamage(s,t,e,connected);
+    if(basicRole(t.type,s.rules)===0&&dist(t,e)>220)n+=40;
     if(fac(p)===1&&e.wet)n+=15;
     if(fac(p)===2&&e.poison)n+=15;
     if(p.tactical===74)n+=has(e,"fly")||has(e,"bomb")?50:-10;
@@ -748,6 +763,7 @@ function volley(s,t,e,a,power,range,extra){
   for(const [q,ratio] of targets){
     if(!alive(q))continue;
     if(mode==="pulse"&&multiplier(s,t,q)>0)slow(q,30,.4);
+    if(basicRole(t.type,s.rules)===2&&multiplier(s,t,q)>0)slow(q,40,.45);
     fx(s,{type:from===t?"shot":"arc",site:t.site,x:from.x,y:from.y,u:q.x,v:q.y,el:a.el,mode,extra,index:index++});
     impact(s,t,q,power*ratio*(mode==="rail"&&q.shield>0?2:1));
     if(mode==="chain"||mode==="rebound")from=q;
@@ -925,6 +941,11 @@ function clearWave(s){
   if(last&&!deadline&&timed(s)&&!missionSatisfied(s))return;
   const report=harvest(s,true);
   Object.assign(s,report);recordInstallations(s,true);
+  if(s.rules>=7){
+    const graph=networkFor(s),core=mapFor(s).end;
+    const repair=s.buildings.filter(b=>b.work===8&&graph.nodes.get(b.site)?.powered&&dist(core,b)<400).reduce((n,b)=>n+2*b.lv,0);
+    if(repair)hp(s,Math.min(8,repair));
+  }
   if(modern(s))for(const p of s.players){
     if(p.mod.bastion)hp(s,7);
     if(p.mod.risk&&s.leaks===s.waveLeaks)p.cash+=90;

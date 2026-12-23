@@ -37,6 +37,8 @@ export const PARTS = [
   ["juego_alisios_planeta", "Planeta de Alisios en línea", null, null, "compartir las 128 expediciones del planeta en revisión 4", false, "rpc:alisios_planeta_version:4", "Falta ejecutar el instalador SQL actualizado (parte 31, juego_alisios_planeta)."],
   ["juego_alisios_operaciones", "Operaciones de Alisios en línea", null, null, "cooperar con logística, roles y objetivos de revisión 5 y compartir configuraciones", false, "rpc:alisios_operaciones_version:5", "Falta ejecutar el instalador SQL actualizado (parte 32, juego_alisios_operaciones)."],
   ["juego_alisios_identidad", "Alisios 6 en línea", null, null, "maratones y reloj compartido hasta ×8", false, "rpc:alisios_identidad_version:6", "Falta ejecutar el instalador SQL actualizado (parte 33, juego_alisios_identidad)."],
+  ["juego_alisios_inmersion", "Alisios 8 en línea", null, null, "torres de apoyo y recursos de campo", false, "rpc:alisios_inmersion_version:8", "Falta ejecutar el instalador actualizado (parte 35)."],
+  ["juego_alisios_simplicidad", "Alisios 7 en línea", null, null, "arsenal compacto, clima y expediciones Endless", false, "rpc:alisios_simplicidad_version:7", "Falta ejecutar el instalador actualizado (parte 34)."],
   ["chat_comunidad", "Chat de la familia", "chat_media", null, "fijar y editar mensajes, mencionar, ver lecturas y compartir stickers, GIFs e historias"],
   ["chat_viaje", "Viaje desde el chat", "travel_recaps", null, "enviar álbumes y videomensajes, compartir ubicación temporal y preparar recuerdos cada noche"],
   ["ia", "Ayudas de IA", "ia_usage", null, "el asistente, los pies de foto y traducir (necesita además la clave de la IA: Ajustes → IA)"],

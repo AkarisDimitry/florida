@@ -9,7 +9,7 @@ import {roles} from "./logistica.js";
 import {missions} from "./operaciones.js";
 
 export function network({sb,uid,name,toast,update,play,ended}){
-  let rows=[],status="",watcher,active=null,generation=0,gate=false,capability=false,legacyCapability=false,probeAt=0,probeState="checking";
+  let rows=[],status="",watcher,active=null,generation=0,gate=false,capability=false,legacyCapability=false,versionSix=false,versionSeven=false,probeAt=0,probeState="checking";
   const mine=r=>r.users.indexOf(uid);
   function disconnect(){
     generation++;clearInterval(watcher);watcher=null;
@@ -43,22 +43,22 @@ export function network({sb,uid,name,toast,update,play,ended}){
     async function refresh(){
       if(document.hidden||id!==generation||gate||active)return;
       try{
-        const wasCapable=capability,wasLegacy=legacyCapability;
-        const {data,error}=await sb.from("alisios_rooms").select("id,users,names,pilots,zone,level,seed,revision,status,score,settings").in("revision",[5,REV]).order("updated_at",{ascending:false}).limit(60);
+        const wasCapable=capability,wasLegacy=legacyCapability,wasSix=versionSix,wasSeven=versionSeven;
+        const {data,error}=await sb.from("alisios_rooms").select("id,users,names,pilots,zone,level,seed,revision,status,score,settings").in("revision",[5,6,7,REV]).order("updated_at",{ascending:false}).limit(60);
         if(gate||id!==generation||active)return;
-        let message=error?(["PGRST205","42P01","42703","PGRST204"].includes(error.code)?"Falta instalar las partes 30 a 33 en Supabase.":"Sin conexión con el hangar. Reintentando…"):"";
+        let message=error?(["PGRST205","42P01","42703","PGRST204"].includes(error.code)?"Falta instalar las partes 30 a 35 en Supabase.":"Sin conexión con el hangar. Reintentando…"):"";
         if(!error&&!capability&&Date.now()-probeAt>15000){
           probeAt=Date.now();
-          const [check,old]=await Promise.all([sb.rpc("alisios_identidad_version"),sb.rpc("alisios_operaciones_version")]);
+          const [check,seven,previous,old]=await Promise.all([sb.rpc("alisios_inmersion_version"),sb.rpc("alisios_simplicidad_version"),sb.rpc("alisios_identidad_version"),sb.rpc("alisios_operaciones_version")]);
           if(gate||id!==generation||active)return;
           capability=!check.error&&check.data===REV;
-          legacyCapability=!old.error&&old.data===5;
+          legacyCapability=!old.error&&old.data===5;versionSix=!previous.error&&previous.data===6;versionSeven=!seven.error&&seven.data===7;
           probeState=capability?"ready":!check.error||["PGRST202","42883"].includes(check.error?.code)?"missing":"unknown";
         }
-        if(!message&&!capability)message=probeState==="missing"?"Falta activar Alisios 6 (parte 33 del instalador SQL). Podés retomar las salas de revisión 5 disponibles.":
+        if(!message&&!capability)message=probeState==="missing"?"Falta activar Alisios 8 (parte 35 del instalador SQL). Podés retomar las salas de revisión 5 disponibles.":
           "Comprobando acceso a las operaciones en línea…";
-        const next=(data||[]).filter(r=>(r.revision===REV?capability:r.revision===5&&legacyCapability)&&r.status!=="closed"&&maps[r.zone]);
-        const changed=wasCapable!==capability||wasLegacy!==legacyCapability||status!==message||JSON.stringify(rows)!==JSON.stringify(next);
+        const next=(data||[]).filter(r=>(r.revision===REV?capability:r.revision===7?versionSeven:r.revision===6?versionSix:r.revision===5&&legacyCapability)&&r.status!=="closed"&&maps[r.zone]);
+        const changed=wasCapable!==capability||wasLegacy!==legacyCapability||wasSix!==versionSix||wasSeven!==versionSeven||status!==message||JSON.stringify(rows)!==JSON.stringify(next);
         status=message;rows=next;
         const started=rows.find(r=>r.status==="playing"&&mine(r)>=0&&joined===r.id);
         if(started)return start(started);
@@ -76,7 +76,7 @@ export function network({sb,uid,name,toast,update,play,ended}){
   }
   async function call(action,room=null,cfg={}){
     const revision=room?rows.find(r=>r.id===room)?.revision||REV:REV;
-    if(gate||!(revision===5?legacyCapability:capability))return;
+    if(gate||!(revision===5?legacyCapability:revision===6?versionSix:revision===7?versionSeven:capability))return;
     gate=true;const gen=generation;
     try{
       const {data:r,error}=await sb.rpc("alisios_room_v"+revision,{p_action:action,p_room:room,p_zone:cfg.map??0,p_level:cfg.level??0,p_pilot:cfg.pilots?.[0]??0,p_name:(name.trim()||"Viajero").slice(0,40),

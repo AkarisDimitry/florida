@@ -1,6 +1,6 @@
 import {position} from "./instrumentos.js";
 import {labs,techs,learned,canStudy,policies,weather,cycles,climate} from "./doctrina.js";
-import {crew,factions,powers,facilities,towers,towerList,plans,prototypes,building,isTower,buildPrice,WORK,difficulty,pattern,ink,infusions,ultimate,elements,reactions} from "./catalogo.js";
+import {crew,factions,powers,facilities,towers,towerList,plans,compactPlans,compactPrototype,combatRoles,basicRole,prototypes,building,isTower,buildPrice,WORK,difficulty,pattern,ink,infusions,ultimate,elements,reactions} from "./catalogo.js";
 import {classes,machines,traits,bosses,effectiveness,origins,survivors} from "./bestiario.js";
 import {maps,sectors,mapsInSector,soilTypes,regions,siteAt,spacing,joinRadius,dist,mapFor} from "./mapas.js";
 import {cards,cardText} from "./cartas.js";
@@ -8,14 +8,15 @@ import {planetProgress,restorationLevels} from "./planeta.js";
 import {planetRegions} from "./rutas-planeta.js";
 import {towerPreviewStats} from "./estadisticas.js";
 import {harvestForecast,blocked,components,canMerge,synergy,durationOf,markTime,payday,targets,choices,decision,needs,upgradeCost,refund,preview,output,elementsOf,profile,harvest} from "./motor.js";
-import {missions,modes,wavesOf,remaining,endurance,timed,roundInterval,planBreak,missionProgress,incidents,nextIncident,analyze,revealed,bossStages,bossArt,weakness,resistance} from "./operaciones.js";
-import {roles,networkFor,connectionRadius,consumerRadius,connectionCandidates,comboCooldown,requestTypes} from "./logistica.js";
+import {missions,modes,wavesOf,remaining,endurance,timed,roundInterval,planBreak,missionProgress,incidents,nextIncident,analyze,revealed,bossStages,weakness,resistance} from "./operaciones.js";
+import {roles,networkFor,materialBonus,connectionRadius,consumerRadius,connectionCandidates,comboCooldown,requestTypes} from "./logistica.js";
 import {works,engineeringPlan,terrainPrice,effectiveSoil} from "./ingenieria.js";
 import {campaign,baseProjects,regionSupport,baseCost,hasPilot,equipment,medals,mods} from "./campana.js";
 import {heatModes} from "./cartografia.js";
 import {supportPrice} from "./motor.js";
 import {asset,thumbnail} from "./vista.js";
 import {icon} from "../../icons.js";
+import {resourceSites,canRecover,environmentBonus} from "./entorno.js";
 import {esc} from "../../util.js";
 import {signalIcon} from "./senales.js";
 import {modern,specialty,clanStyles,captainTraits} from "./identidad.js";
@@ -47,7 +48,10 @@ const crest=i=>symbol(["wind","water","clean","acid","spark"][i],24);
 export const audioButton=on=>button("sound",symbol(on?"sound":"mute"),"al-icon","",false,on?"Silenciar":"Activar sonido");
 const cost=n=>`<span class="al-price">${symbol("cash",16)} ${n}</span>`;
 export const face=(pilot,pose=0)=>`<span class="al-face" role="img" data-pilot="${pilot}" aria-label="${crew[pilot].name}" style="--portrait:url('${asset("mando-"+pilot)}')"><i style="opacity:1;background-position:${position(pose)}"></i><i></i></span>`;
-const tile=(k,turn=false,clan=null)=>`<span aria-hidden="true" class="al-model ${turn?"turn":""}" style="background-image:url('${asset(clan!=null&&/^t15[0-9]$/.test(k)?"identidad/p"+clan+"-"+k.slice(1):"fichas/"+k)}')"></span>`;
+const tile=(k,turn=false,clan=null)=>{
+  const key=/^e\d+$/.test(k)?"orientacion/"+k+"-ficha":/^j\d+(?:-\d+)?$/.test(k)?"orientacion/"+k+(k.includes("-")?"":"-0")+"-ficha":clan!=null&&/^t15[0-9]$/.test(k)?"identidad/p"+clan+"-"+k.slice(1):"fichas/"+k;
+  return `<span aria-hidden="true" class="al-model ${turn?"turn":""}" style="background-image:url('${asset(key)}')"></span>`;
+};
 export const graph=id=>`<canvas width="300" height="180" data-route="${id}" style="background:url('${asset("planeta/prev-"+id)}') center/cover"></canvas>`;
 export function routes(root){
   for(const canvas of root.querySelectorAll("[data-route]")){
@@ -68,15 +72,15 @@ export function home(save,records,online,audio,c){
   <div class="al-intro">${title}<h1>Alisios</h1>
   <strong>El último invernadero</strong>
   <p>Detené a la flota de diésel. Devolvé el agua y la vida a un planeta de óxido.</p>
-  <nav>${save?button("resume",`Continuar · Oleada ${save.wave||1}/${wavesOf(save)} ${icon("play",17)}`,"primary"):""}
+  <nav>${save?button("resume",`Continuar · Oleada ${save.wave||1}/${save.endless?"∞":wavesOf(save)} ${icon("play",17)}`,"primary"):""}
   ${button("new","Nueva expedición "+icon("chevronR",18),save?"":"primary","solo")}
-  ${button("coop",icon("users",18)+" Cooperativo")}
+  ${button("tutorial","Aprender a jugar")}${button("coop",icon("users",18)+" Cooperativo")}
   <div>${button("campaign","Campaña y bases","subtle")}${button("replays","Repeticiones","subtle")}</div>
   <div>${button("atlas",icon("layers",17)+" Archivo","subtle")}${button("records",symbol("flag",17)+" Marcas","subtle")}${button("guide","Cómo jugar","subtle")}</div></nav></div>
   <footer><span>${wins} / ${maps.length} &nbsp; zonas restauradas</span><span>${online?"Red de viajeros":"Juego local"}</span></footer></section>`;
 }
 export function planetPanels(cfg,records){
-  const map=mapFor({map:cfg.map}),sector=sectors[map.sector],i=map.sector,d=difficulty[cfg.level],progress=planetProgress(records);
+  const map=mapFor({map:cfg.map,rules:7,minutes:cfg.minutes}),sector=sectors[map.sector],i=map.sector,d=difficulty[cfg.level],progress=planetProgress(records);
   const purity=progress.values[map.id],region=progress.region[i],mode=cfg.orbit?.mode||"globe";
   const camp=cfg.campaign||campaign({},records),support=regionSupport(camp,map.id);
   return {
@@ -92,7 +96,7 @@ export function planetPanels(cfg,records){
     detail:`<small style="color:${planetRegions[i].color}">${sector.theme} · ${regions[i].name}</small>
       <h3>${map.name}</h3><div class="al-map-preview">${graph(map.id)}
       <span class="al-map-purity" style="--p:${purity}%"><b>${purity}%</b> restaurado</span></div>
-      <div class="al-map-meta"><span>${map.width.toLocaleString("es-AR")} × ${map.height.toLocaleString("es-AR")} m</span><span>${cfg.minutes===180?40+20*cfg.level:cfg.minutes?modes.find(x=>x.minutes===cfg.minutes).waves:map.waves} oleadas</span><span>${map.lanes.length} vía${map.lanes.length!==1?"s":""}</span></div>
+      <div class="al-map-meta"><span>${map.width.toLocaleString("es-AR")} × ${map.height.toLocaleString("es-AR")} m</span><span>${cfg.minutes===360?"∞":cfg.minutes===180?40+20*cfg.level:cfg.minutes?modes.find(x=>x.minutes===cfg.minutes).waves:map.waves} oleadas</span><span>${map.lanes.length} vía${map.lanes.length!==1?"s":""}</span></div>
       <p>${sector.objective}</p><div class="al-biome-info" style="--tone:${biomes[i].color}">${signalIcon(biomes[i].icon,biomes[i].color,"",31)}<span><b>${mapVariant(map)}</b><small>${biomes[i].height} · ${biomes[i].event}</small><small>${biomes[i].prepare}</small></span></div>
       <div class="al-planet-support"><div><b style="color:#8ce8c3">${100-support.pressure}%</b><small>presión reducida</small></div>
         <div><b>+${support.supply}</b><small>reservas vecinas</small></div><div><b>${support.nearRecovered}/${support.near.length}</b><small>vecinas liberadas</small></div></div>
@@ -108,7 +112,7 @@ export function planetPanels(cfg,records){
     }),
     difficulty:`<div><small>Dificultad · Puntos ×${d.points}</small>
       <div class="al-planet-levels">${join(difficulty,(v,j)=>pick("level",j,cfg.level,`<span>${v.name}</span><small>${restorationLevels[j]}% de pureza</small>`))}</div></div>
-      <div class="al-expedition-actions">${button("mission-config",missions[cfg.mission??0].name+" · "+(cfg.minutes===180?"Maratón · "+(40+20*cfg.level)+" oleadas":cfg.minutes?cfg.minutes+" min":"Clásica"),"al-mission-pick")}
+      <div class="al-expedition-actions">${button("mission-config",missions[cfg.mission??0].name+" · "+(cfg.minutes===360?"Endless":cfg.minutes===180?"Maratón · "+(40+20*cfg.level)+" oleadas":cfg.minutes?cfg.minutes+" min":"Clásica"),"al-mission-pick")}
       ${button("crew","Elegir comandante "+icon("chevronR",17),"primary")}</div>`
   };
 }
@@ -141,6 +145,22 @@ function powerInfo(id,k){
 export function chooseCrew(cfg){
   const pilot=cfg.pilots[cfg.edit],u=crew[pilot],i=u.faction,f=factions[i],camp=cfg.campaign||campaign();
   const rewards=equipment(camp),role=cfg.roles?.[cfg.edit]??0,mod=cfg.mods?.[cfg.edit]??-1;
+  if(cfg.mode!=="join"||cfg.revision>=7){
+    const rules=cfg.revision??8,labels=rules>=8?["Sniper","Área","Freno","Antiaérea","Escudos","Apoyo"]:["Aire","Distancia","Grupos","Escudos","Freno","Máquinas"];
+    const summary=["3 reacciones → cadencia ×2","Reservas de agua → daño +60%","Huertas vecinas → daño +70%","3 bajas → +6 chatarra","Torres vecinas → cadencia +64%"][i];
+    const start=({local:cfg.edit+1>=(cfg.localCount||2)?"Empezar juntos":"Siguiente comandante",join:"Unirme",host:"Crear sala",solo:"Despegar"})[cfg.mode];
+    return `${bar(cfg.mode==="join"?"coop":"maps","Tripulación")}
+      <main class="al-page al-compact-crew" style="--accent:${ink[i]}">
+      <div class="al-factions">${join(factions,(v,j)=>pick("faction",j,i,`<span style="color:${ink[j]}">${crest(j)}</span><span class="al-long">${v.name}</span><span class="al-short">${elements[j]}</span>`))}</div>
+      <div class="al-crew-summary"><b>${f.name}</b><span>${signalIcon(["combo","water","food","cash","network"][i],ink[i],"",24)} ${summary}</span></div>
+      ${cfg.mode==="local"?`<div class="al-row">${join(cfg.pilots.slice(0,cfg.localCount||2),(v,j)=>pick("seat",j,cfg.edit,"J"+(j+1)))}</div>`:""}
+      <div class="al-compact-pilots">${join([i,i+5,i+10],j=>button("pilot",face(j,j===pilot?3:0)+`<b>${crew[j].name}</b><small>${hasPilot(camp,j)?captainTraits[j].name:"🔒"}</small>`,j===pilot?"chosen":"",j,!hasPilot(camp,j)))}</div>
+      <div class="al-compact-special">${signalIcon(captainTraits[pilot].icon,ink[i],"",25)}<span>${captainTraits[pilot].text}</span></div>
+      <div class="al-fleet al-compact-fleet">${join(compactPlans(pilot,rules),(t,j)=>button("lookup",tile("t"+t.id)+`<strong>${j>=6?signalIcon("crown","#e7c67b","Capitán",14)+specialty(t).name:labels[j]}</strong><small>${t.name}</small>${signalIcon(j<6&&rules>=8?combatRoles[j].icon:elementIcons[t.el],ink[t.el],j<6&&rules>=8?combatRoles[j].text:elements[t.el],18)}`,j>=6?"al-personal":"",t.id))}</div>
+      <div class="al-compact-powers">${join(u.powers,(id,j)=>`<span>${signalIcon(powerIcons[id],ink[i],powers[id].name,25)}<b>${"QWE"[j]} · ${powers[id].name}</b></span>`)}</div>
+      <details class="al-crew-options"><summary>Opciones avanzadas</summary><div class="al-role-grid">${join(roles,(r,j)=>button("assign-role",`<b style="color:${r.color}">${r.name}</b><small>${r.text}</small>`,j===role?"chosen":"",j))}</div><div class="al-row">${pick("assign-mod",-1,mod,"Sin módulo")}${join(rewards.mods,j=>button("assign-mod",mods[j].name,j===mod?"chosen":"",j,false,mods[j].text))}</div></details>
+      <div class="al-compact-launch">${button("guide","Ayuda","subtle")}${button("launch",start+" "+icon("play",18),"primary")}</div></main>`;
+  }
   return `${bar(cfg.mode==="join"?"coop":"maps","02  /  Tripulación")}
   <main class="al-page" style="--accent:${ink[i]}">
   <div class="al-between"><div><small>${maps[cfg.map].name} · ${difficulty[cfg.level].name}</small><h2>${cfg.mode==="local"?"Jugador "+(cfg.edit+1)+" / "+(cfg.localCount||2):"Elegí tu facción"}</h2></div>
@@ -149,7 +169,7 @@ export function chooseCrew(cfg){
   <div class="al-crew clan-${i}">
   <section><small>${clanStyles[i].style} · ${f.resource}</small><h3>${f.name}</h3><p>${f.rule}</p><p class="al-clan-focus">${clanStyles[i].focus}</p>
   <div class="al-pros">+ ${f.plus}</div><div class="al-cons">− ${f.minus}</div>
-  ${join(["Facción",u.name],(label,j)=>`<small>10 torres · ${label}</small><div class="al-fleet">${join(plans[pilot].slice(j*10,j*10+10),t=>button("lookup",tile("t"+t.id)+`<span>${t.name}</span>${signalIcon(specialty(t).icon,ink[t.el],specialty(t).name,17)}`,"",t.id))}</div>`)}
+  ${cfg.mode==="join"&&cfg.revision<7?join(["Facción",u.name],(label,j)=>`<small>10 torres · ${label}</small><div class="al-fleet">${join(plans[pilot].slice(j*10,j*10+10),t=>button("lookup",tile("t"+t.id)+`<span>${t.name}</span>${signalIcon(specialty(t).icon,ink[t.el],specialty(t).name,17)}`,"",t.id))}</div>`):`<h4>Arsenal de combate</h4><div class="al-fleet al-compact-fleet">${join(compactPlans(pilot),(t,j)=>button("lookup",tile("t"+t.id)+`<span>${specialty(t).name}</span><small>${j===6?"Capitán":elements[t.el]}</small>${signalIcon(specialty(t).icon,ink[t.el],specialty(t).name,22)}`,"",t.id))}</div>`}
   <p>${infusions[i]}</p></section>
   <section><div class="al-pilots">${join([i,i+5,i+10],j=>button("pilot",face(j,j===pilot?3:0)+`<span>${crew[j].name}<small>${hasPilot(camp,j)?crew[j].job:"🔒 "+(j-9)+" victorias"}</small></span>`,j===pilot?"chosen":"",j,!hasPilot(camp,j)))}</div>
   <div class="al-captain-perk">${signalIcon(captainTraits[pilot].icon,ink[i],"",30)}<span><b>${captainTraits[pilot].name}</b><small>${captainTraits[pilot].text}</small></span></div>${join(u.powers,powerInfo)}
@@ -176,7 +196,7 @@ export function enemyInfo(e){
   <b>${Math.ceil(e.hp??e.max)} / ${e.max} vida · ${Math.ceil(e.shield)} escudo</b><p>${Math.round(e.speed)} m/s · −${harm} al núcleo</p></div></div>
   ${!j&&m.count>1?`<p>Escuadra · ${e.hp==null?m.count:survivors(e)} de ${m.count} en pie. Las bajas reducen el daño de fuga.</p>`:""}
   ${j?`<div class="al-boss-phases">${join(bossStages,([name,text],i)=>{
-      const art=bossArt(j.id,i);return `<div class="${i===stage?"chosen":""}">${stripTile(art.file,art.dirs,art.rows)}<b>${i+1} · ${name}</b><small>${text}</small></div>`;
+      return `<div class="${i===stage?"chosen":""}">${tile("j"+j.id+"-"+i,true)}<b>${i+1} · ${name}</b><small>${text}</small></div>`;
     })}</div>
   <p class="al-pros">Debilidad actual · ${elements[weakness(e,stage)]} ${resistance(e,weakness(e,stage))}% ${e.stageCast?" · Habilidad en preparación":""}</p>
   <p class="al-cons">${j.text} Aturdimientos e inmovilizaciones duran la mitad. Resiste el 75 % del empuje.</p>`:""}
@@ -199,11 +219,12 @@ function infusion(i,b,s){
     `Arco a ${120+(m.jump||0)} m con el ${32+(m.arc||0)} % del impacto.`,
   ][i];
 }
-function roleIcons(id,primary=false,extra=[]){
-  const a=buildIdentity(id);
+function roleIcons(id,primary=false,extra=[],rules=7,personal=false){
+  const a=buildIdentity(id,rules);
   return `<span class="al-role-badges">${signalIcon(a.icon,a.color,a.name,primary?28:20)}
     ${isTower(id)?join([...new Set([id,...extra].map(t=>towers[t].el))],el=>signalIcon(elementIcons[el],ink[el],elements[el],primary?25:17)):signalIcon(a.output,a.color,a.name,primary?23:16)}
-    ${isTower(id)&&a.type!==a.icon?signalIcon(a.type,a.color,pattern(towers[id]),primary?23:16):""}
+    ${isTower(id)&&rules<8&&a.type!==a.icon?signalIcon(a.type,a.color,pattern(towers[id]),primary?23:16):""}
+    ${personal?signalIcon("crown","#f3d271","Exclusiva del capitán",18):""}
     ${isTower(id)&&towers[id].reward?signalIcon("network","#f3d271","Requiere energía",18):""}</span>`;
 }
 const resourceIcon=k=>signalIcon(k==="pure"?"clean":k==="storage"?"storage":k,({water:"#72d6ff",food:"#b8e77a",pure:"#78edbf",cash:"#efc278",network:"#f7dd76",life:"#91e9b3",storage:"#e7c79c"})[k],resourceLabels[k]||"",22);
@@ -213,9 +234,9 @@ function flowGraphic(id,values){
   return `<div class="al-flow" style="--tone:${a.color}">${ins.length?ins.join("<b>+</b>")+signalIcon("arrow","#e6d0a8","",18,false):""}
     <span>${resourceIcon(a.output)}<b>${result!=null?"+"+Math.round(result)+(a.output==="pure"?"%":""):resourceLabels[a.output]||a.name}</b></span></div>`;
 }
-function roleSummary(id,b=null){
-  const a=buildIdentity(id);
-  return `<div class="al-role-intro" style="--tone:${a.color}">${roleIcons(id,true,b?.mods||[])}
+function roleSummary(id,b=null,rules=7){
+  const a=buildIdentity(id,rules);
+  return `<div class="al-role-intro" style="--tone:${a.color}">${roleIcons(id,true,b?.mods||[],rules)}
     <span><b>${a.name}</b><small>${a.short}</small></span></div>`;
 }
 function statusLine(s,b){
@@ -232,7 +253,7 @@ export function towerInfo(id,b=null,s=null){
   const vs=rows=>rows.map(([name,n])=>name+" "+(n?n+" %":"inmune")).join(" · ");
   return `<div class="al-id">${tile("t"+id,true)}<div><small>${b?"Nivel "+b.lv:"Construcción"} · ${cost(a.cost)}</small>
     <h3>${a.name}</h3>${isTower(id)?specs(stats.power,b?stats.interval:a.cool,stats.range):""}</div></div>
-    ${roleSummary(id,b)}${!isTower(id)?`<p>${a.text}</p>${b?production(s,b):flowGraphic(id)}`:`<p>${pattern(a)}</p>${join(els,j=>`<p><b style="color:${ink[j]}">${elements[j]}</b> · ${infusion(j,b,s)}</p>`)}
+    ${roleSummary(id,b,s?.rules??8)}${!isTower(id)?`<p>${a.text}</p>${b?production(s,b):flowGraphic(id)}`:`<p>${pattern(a)}</p>${join(els,j=>`<p><b style="color:${ink[j]}">${elements[j]}</b> · ${infusion(j,b,s)}</p>`)}
     ${b?`<small>Impacto ×${b.force} · Impulso ×${b.tempo} · Óptica ×${b.sight}</small>`+join(b.mods,j=>`<p>${towers[j].name} · Cañón independiente. ${pattern(towers[j])}</p>`)+reacts(els):""}
     <p class="al-pros">Más eficaz · ${vs(list.slice(0,3))}</p><p class="al-cons">Menos eficaz · ${vs(list.slice(-3))}</p>
     <details><summary>Daño directo por clase</summary><p>Se promedian los elementos. En objetivos de dos clases se promedian las defensas, salvo inmunidad.</p>
@@ -243,15 +264,14 @@ export function towerInfo(id,b=null,s=null){
 
 export function guide(){
   return dialog("Manual de campo",`
-    <div class="al-role-intro">${signalIcon("faction","#efa96b","",36)}<span><b>1 · Construí</b><small>Elegí terreno, arma y Construir. El círculo muestra el alcance. Las alturas amplían la cobertura.</small></span></div>
-    <div class="al-mission-grid">${join(categories,cat=>`<section>${signalIcon(cat.icon,cat.color,"",34)}<div><b>${cat.name}</b><p>${cat.text}</p></div></section>`)}</div>
-    <h4>2 · Suministros</h4>${flowGraphic(WORK)}${flowGraphic(WORK+1)}${flowGraphic(WORK+2)}
-    <p>La red une generadores, relés y consumidores automáticamente. Las líneas animadas transportan energía. Los iconos naranjas sobre un edificio explican qué le falta. Un generador abastece armas, refinería, bomba y taller. El prototipo espera suficiente energía.</p>
-    <h4>3 · Combate y decisiones</h4><p>Usá Q, W y E para los poderes. Elegí 1, 2 o 3 para las cartas. Los pactos tienen una ventaja y un coste hasta el final. Podés pausar localmente, acelerar ×1, ×2, ×4 o ×8 y preparar el siguiente frente.</p>
-    <p>Fusioná 2–3 armas próximas y mezclá elementos para activar reacciones. Elegí blancos prioritarios, mejorá cada cañón y consultá las debilidades del bestiario.</p>
-    <h4>4 · Terrenos y biomas</h4><div class="al-mission-grid">${join(biomes,b=>`<section>${signalIcon(b.icon,b.color,"",31)}<div><b>${b.event}</b><small>${b.prepare}</small></div></section>`)}</div>
-    <h4>5 · Expedición y campaña</h4><p>Incursiones de 10 minutos, operaciones de 20, asedio de 30 y maratones desde 40 hasta 100 oleadas. Guardado automático por dispositivo y Guardar ahora en el menú. Recuperá territorios y desarrollá bases para desbloquear armas y tecnologías.</p>
-    <p>En cooperativo cada comandante paga lo suyo y comparte energía, agua, alimento e integridad. El anfitrión controla el reloj. Pedí reparaciones, refuerzos o inteligencia desde Apoyo.</p>`,"wide");
+    <div class="al-role-intro">${signalIcon("faction","#efa96b","",34)}<span><b>Defendé el núcleo</b><small>Elegí una ubicación y una torre. El icono indica su especialidad.</small></span></div>
+    <div class="al-mission-grid"><section>${signalIcon("faction","#efa96b","",34)}<div><b>Defensas</b><small>Seis roles de combate y un arma del capitán.</small></div></section><section>${signalIcon("network","#7bdbea","",34)}<div><b>Economía</b><small>Producí recursos y conectá energía.</small></div></section><section>${signalIcon("prototype","#f4d27d","",34)}<div><b>Prototipo</b><small>Arma recuperada. Necesita energía.</small></div></section></div>
+    <h4>Restaurar el planeta</h4>${flowGraphic(WORK)}${flowGraphic(WORK+1)}${flowGraphic(WORK+2)}
+    <div class="al-network-recipe"><span>${resourceIcon("network")}Generador</span>${signalIcon("arrow","#a7dcd8","",22)}<span>${signalIcon("network","#85eadd","",25)}Relé</span>${signalIcon("arrow","#a7dcd8","",22)}<span>${signalIcon("prototype","#f6d27b","",25)}Prototipo</span></div>
+    <div class="al-role-intro">${signalIcon("jam","#ffbd78","",30)}<span><b>Señal naranja</b><small>Tocá el edificio para ver el requisito pendiente.</small></span></div>
+    <div class="al-row"><span>Q W E · Poderes</span><span>1 2 3 · Cartas</span><span>Espacio · Pausa</span></div>
+    ${button("tutorial","Practicar paso a paso","primary block")}
+  `,"wide");
 }
 export function recordsView(records){
   return `${bar("home","Diario de vuelo")}<main class="al-page"><h2>Marcas locales</h2>
@@ -345,21 +365,21 @@ export function layout(){
   <div class="al-camera">${button("zoom-out","−","al-zoom","",false,"Alejar")}
   <input type="range" data-camera min="0" max="100" value="0" step="1" aria-label="Aumento del mapa">
   ${button("zoom-in","+","al-zoom","",false,"Acercar")}<output>100 %</output>${button("zoom-fit",icon("fit",17),"al-zoom","",false,"Ver el mapa completo")}</div>
-  <div class="al-wave-hud"></div><div class="al-chief"></div><div class="al-mission-hud"></div><div class="al-tactical"></div><div class="al-alert"></div></div>
+  <div class="al-wave-hud"></div><div class="al-chief"></div><div class="al-mission-hud"></div><div class="al-tactical"></div><div class="al-alert"></div><div class="al-lesson"></div></div>
   <aside></aside>
   <div class="al-bottom"><canvas class="al-mini" aria-label="Minimapa con orientación del mapa"></canvas><div class="al-radio"></div>
   <div class="al-abilities"></div><div class="al-orders"></div><div class="al-weather"></div></div></section>`;
 }
 const weatherSprite=index=>`background-image:url('${asset("planeta/clima")}');background-position:${index%4/3*100}% ${Math.floor(index/4)/2*100}%`;
 export function forecast(s){
-  const {sky,phase}=climate(s),sector=mapFor(s).sector,
+  const {sky,phase,end}=climate(s),sector=mapFor(s).sector,
     representation=sector===3&&sky===1?10:sector===2&&sky===1?11:sky,
     name=representation===10?"Nieve":representation===11?"Lluvia ácida":weather[sky][0];
   return button("intel",`<span class="al-climate-round" style="--day-tone:${cycles[phase][1]}">
     <span class="al-climate-art" style="${weatherSprite(representation)}"></span>
     <span class="al-climate-particles" aria-hidden="true">${Array.from({length:9},(_,j)=>`<i style="--i:${j};--p:${11+j*9}%"></i>`).join("")}</span>
     <span class="al-climate-track"></span><span class="al-climate-phase" style="${weatherSprite(6+phase)}"></span>
-    <span class="al-climate-label"><b>${name}</b><small>${cycles[phase][0]}</small></span>
+    <span class="al-climate-label"><b>${name}</b><small>${s.rules>=7?(weather[sky][2]>=0?elements[weather[sky][2]]+" +8%":"Estable"):cycles[phase][0]}</small>${s.rules>=7?`<small class="al-weather-rounds">${Math.max(1,end-Math.max(0,s.wave-(s.phase==="battle"?1:0)))} rondas</small>`:""}</span>
     </span>`,"al-climate sky-"+sky,"",false,name+" · "+cycles[phase][0]+" · "+weather[sky][1]);
 }
 function prize(s){
@@ -371,12 +391,12 @@ export function top(s,p,net){
   const items=join(["life","cash","water","food","clean"],(k,i)=>{
     const diff=out[k]-s[k];
     const name=["Núcleo","Chatarra","Agua","Alimento","Pureza"][i];
-    return `<span class="al-unit ${k}" title="${name}"><i class="al-meter" role="img" aria-label="${name}" style="background-image:var(--meter${i})"></i><span>${k==="cash"?Math.floor(p.cash):Math.round(s[k])}${i>1?`<em>/${goals[k]}${i===4?"%":""}</em>`:""}</span>
+    return `<span class="al-unit ${k}" title="${name}"><i class="al-meter" role="img" aria-label="${name}" style="background-image:var(--meter${i})"></i><span>${k==="cash"?Math.floor(p.cash):Math.round(s[k])}${i>1?(s.endless?(i===4?"<em>%</em>":""):`<em>/${goals[k]}${i===4?"%":""}</em>`):""}</span>
     ${i>1?`<sup class="${diff<0?"al-cons":"al-pros"}">${diff>=0?"+":""}${Math.round(diff)}</sup>`:""}</span>`;
   });
   return `${mini("more","menu","Menú de vuelo")}${button("balance",items,"al-economy")}
     ${button("research",`<svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M8 3h8M10 3v6L3 20q0 1 2 1h14q2 0 2-1L14 9V3M7 14h10"/></svg><span>Laboratorio</span><b>${p.points}</b>`,"al-lab"+(p.points?" available":""),"",false,"Laboratorio · "+p.points+" puntos")}
-    ${mini("search","zoom","Cambiar aumento")}${button("intel",`<span><small>OLEADA</small><strong>${Math.min(wavesOf(s),s.wave+(s.phase==="plan"?1:0))}/${wavesOf(s)}</strong></span>`,"al-count","",false,`${net?"En red · ":""}Oleada ${s.wave} de ${wavesOf(s)} · ${cycles[phase][0]} · ${weather[sky][0]}`)}`;
+    ${mini("search","zoom","Cambiar aumento")}${button("intel",`<span><small>OLEADA</small><strong>${Math.min(wavesOf(s),s.wave+(s.phase==="plan"?1:0))}/${s.endless?"∞":wavesOf(s)}</strong></span>`,"al-count","",false,`${net?"En red · ":""}Oleada ${s.wave} de ${s.endless?"∞":wavesOf(s)} · ${cycles[phase][0]} · ${weather[sky][0]}`)}`;
 }
 export function bossBar(s){
   const e=s.enemies.find(e=>e.boss!=null&&e.hp>0);
@@ -390,7 +410,7 @@ export function waveHud(s,ui){
   const time=next?s.wait>0?markTime(s.wait):"LISTOS":timed(s)&&wave<total?markTime(Math.max(0,roundInterval(s)-planBreak(s)-s.timer)):left?markTime(left):groups?"COMBATE":"CERRANDO";
   const label=next?s.wait?"Próxima oleada en":"Iniciar cuando quieras":timed(s)&&wave<total?"Próxima oleada en":left?"Último refuerzo en":"Limpiá el frente";
   const tick=next?s.wait?1-s.wait/planBreak(s):0:Math.min(1,1-left/Math.max(1,durationOf(wave,s)));
-  return button("intel",`<span class="al-wave-number"><small>OLEADA</small><strong>${wave}<i>/${total}</i></strong></span>
+  return button("intel",`<span class="al-wave-number"><small>OLEADA</small><strong>${wave}<i>/${s.endless?"∞":total}</i></strong></span>
     <span class="al-wave-clock"><small>${label}</small><strong>${time}</strong><span>${next?s.cleared+" superadas":groups+" grupos restantes"}${ui.speed>1?" · ×"+ui.speed:""}</span></span>
     <span class="al-wave-track"><i style="width:${Math.round(tick*100)}%"></i></span>`,"al-wave-clockbox"+(s.wait&&s.wait<=100?" urgent":""));
 }
@@ -409,13 +429,13 @@ export function wavePanel(s,p=s.players[0]){
 export function rail(s,ui){
   const p=s.players[ui.seat],m=mapFor(s),clan=crew[p.pilot].faction;
   if(ui.site==null&&ui.build==null)return `<small>${sectors[m.sector].name}</small><h3>${m.name}</h3>
-    ${missionSummary(s,p,true)}<h4>Construcción</h4>${rack(p,ui)}
+    ${missionSummary(s,p,true)}<h4>Construcción</h4>${rack(p,ui,s)}
     ${button("engineering","Obras del terreno","al-engineer block","",false,"Elegí un punto del mapa para una obra")}
     <p>${!s.buildings.length?"Tocá un punto del terreno para construir. Las curvas cubren más vía.":s.clean<needs(s).clean?"Producí agua y alimento. El biofiltro los convierte en tierra fértil.":sectors[m.sector].rule}</p>`;
   const spot=siteAt(m,ui.site),b=s.buildings.find(v=>v.site===ui.site);
   const heading=`<div class="al-between"><small>${spot?`${spot.x}, ${spot.y} · ${soilTypes[spot.soil].name} · Altura ${spot.altitude||0}`:"Elegí la ubicación"}</small>${mini("x","clear","Cancelar")}</div>`;
   if(!b){
-    const id=ui.build,a=building(id),price=a?buildPrice(p,id):0,estimate=spot&&a&&isTower(id)?output(s,{...spot,site:spot.id,owner:p.id,lv:1,type:id,force:0,sight:0,tempo:0}):a,selected=a?`<div class="al-between"><h3>${a.name}</h3>${button("lookup","Ficha","",id)}</div>${roleSummary(id)}
+    const id=ui.build,a=building(id),price=a?buildPrice(p,id):0,estimate=spot&&a&&isTower(id)?output(s,{...spot,site:spot.id,owner:p.id,lv:1,type:id,force:0,sight:0,tempo:0}):a,selected=a?`<div class="al-between"><h3>${a.name}</h3>${button("lookup","Ficha","",id)}</div>${roleSummary(id,null,s.rules)}
     ${isTower(id)?specs(estimate.power,estimate.interval||a.cool,estimate.range)+`<p>${pattern(a)}</p>`:`<p>${a.text}</p>${flowGraphic(id)}`}
     ${spot&&isTower(id)&&a.reward&&!estimate.operational?`<div class="al-installation-status warning">${signalIcon("network","#ffbe78","",24)}El prototipo necesita generador y relés</div>`:""}
     ${spot&&id>=153&&id<160?`<p>Radio de red ${connectionRadius(s,{owner:p.id,work:id-WORK,lv:1})} m · Armas ${consumerRadius(s,{owner:p.id,work:id-WORK,lv:1})} m.
@@ -423,11 +443,18 @@ export function rail(s,ui){
     ${spot&&isTower(id)&&estimate.range<spot.gap?'<p class="al-cons">No llega a la vía. Probá otra ubicación.</p>':""}
     ${spot&&blocked(s,spot)?`<p class="al-cons">Muy cerca. Dejá ${spacing} m entre centros.</p>`:spot?button("build",(p.cash<price?"Faltan "+(price-p.cash):"Construir "+cost(price)),"primary block",id,p.cash<price||p.ready):"<p>Tocá el terreno para ver el alcance.</p>"}`:"";
     const link=spot&&isTower(id)&&nearby(s,{...spot,owner:p.id,heads:[],work:null}).length&&!blocked(s,spot);
-    return heading+(spot?terrain({...spot,soil:effectiveSoil(s,spot)}):"")+(spot?button("engineering","Obras del terreno","al-engineer block",spot.id):"")+rack(p,ui)+(link?'<b class="al-pros">Fusión disponible al construir</b>':"")+selected;
+    if(s.rules>=7){
+      const signal=a&&buildIdentity(id,s.rules),brief=a?`<div class="al-compact-selection"><div class="al-between">${roleIcons(id,true,[],s.rules)}<div><b>${a.name}</b><small>${signal.name}</small></div>${button("lookup","Ficha","",id)}</div>
+        ${isTower(id)?specs(estimate.power,estimate.interval||a.cool,estimate.range):flowGraphic(id)}
+        ${spot&&isTower(id)&&a.reward&&!estimate.operational?`<small class="al-cons">${signalIcon("network","#ffbe78","",21)} Conectá un generador</small>`:""}
+        ${spot?blocked(s,spot)?'<small class="al-cons">Ubicación fuera del área o demasiado cerca.</small>':button("build","Construir "+cost(price),"primary block",id,p.cash<price||p.ready):'<small>Tocá el terreno para ubicar la defensa.</small>'}</div>`:"";
+      return heading+brief+rack(p,ui,s)+(spot?button("engineering","Obras del terreno","al-engineer block",spot.id):"");
+    }
+    return heading+(spot?terrain({...spot,soil:effectiveSoil(s,spot)}):"")+(spot?button("engineering","Obras del terreno","al-engineer block",spot.id):"")+rack(p,ui,s)+(link?'<b class="al-pros">Fusión disponible al construir</b>':"")+selected;
   }
   const a=building(b.type),work=b.work!=null,stat=!work&&output(s,b),can=b.owner===ui.seat&&!p.ready;
   const price=upgradeCost(s,b),max=b.lv===(work?4:10);
-  return heading+`<div class="al-work">${tile("t"+b.type,true,crew[s.players[b.owner].pilot].faction)}<div><small>J${b.owner+1} · Nivel ${b.lv}</small><h3>${a.name}</h3></div></div>${roleSummary(b.type,b)}${statusLine(s,b)}
+  return heading+`<div class="al-work">${tile("t"+b.type,true,crew[s.players[b.owner].pilot].faction)}<div><small>J${b.owner+1} · Nivel ${b.lv}</small><h3>${a.name}</h3></div></div>${roleSummary(b.type,b,s.rules)}${statusLine(s,b)}
   ${work?`<p>${a.text}</p>${flowGraphic(b.type,harvestForecast(s).flows.get(b.site))}${button("toggle",b.on?"Apagar":"Encender","",0,!can)}`:
     specs(stat.power,stat.interval,stat.range)+`<p>${pattern(a)} ${stat.links?stat.links+" enlaces.":""}</p>
     ${b.mods.length?`<b class="al-pros">+${synergy(b).damage} % daño · +${synergy(b).rate} % cadencia</b>
@@ -435,18 +462,28 @@ export function rail(s,ui){
     <div class="al-heads">${join(components(b),(h,i)=>button("lead",tile("t"+h.type)+" N"+h.lv,i?"":"chosen",i,!can||i===0,towers[h.type].name))}</div>`:""}
     ${can&&b.heads.length<2?(nearby(s,b).length?button("fusions","Fusionar · "+nearby(s,b).length+" en alcance","al-fuse block"):`<p>Para fusionar, construí otra torre a ${spacing}–${joinRadius} m.</p>`):""}
     ${button("targeting","Objetivo · "+(s.enemies.some(e=>e.id===b.mark)?"Marcado":targets[b.target])+" ›","block",0,!can)}`}
+  ${s.rules>=8?resourceSites(s).filter(q=>canRecover(s,p.id,q.id)&&dist(q,b)<=270).slice(0,2).map(q=>button("recover",signalIcon(q.icon,q.color,"",20)+q.name+" · +"+q.amount,"block",q.id)).join(""):""}
+  ${s.rules>=8&&!work?(()=>{const q=environmentBonus(s,b);return q.power||q.rate||q.range?`<small class="al-pros">Entorno recuperado · +${q.power}% daño · +${q.rate}% cadencia · +${q.range} m</small>`:"";})():""}
   ${networkDetail(s,b,p)}
   ${towerPreviewStats(s,b)}${button("tower-stats",symbol("chart",17)+" Historial","block")}
   ${terrain({...spot,soil:effectiveSoil(s,spot)})}${max?"<h4>"+(work?"Máximo nivel":ultimate[a.el][0])+"</h4>":can?button("upgrade",(decision(b)?"Evolucionar":"Mejorar")+" "+cost(price),"primary block","",price>p.cash):""}
   <div class="al-row">${button("lookup","Ficha","",b.type)}${can?button("sell","Vender "+cost(refund(s,b)),"danger"):""}</div>`;
 }
-function rack(p,ui){
-  const group=ui.rack||0,clan=crew[p.pilot].faction,category=categories[group]||categories[0];
+function rack(p,ui,s){
+  const compact=s.rules>=7,group=ui.rack||0,clan=crew[p.pilot].faction,category=categories[group]||categories[0];
   function item(id){
-    const a=building(id),price=buildPrice(p,id),info=buildIdentity(id);
-    return button("choose",`<span class="al-build-preview">${tile("t"+id,false,clan)}${roleIcons(id)}</span>
+    const a=building(id),price=buildPrice(p,id),info=buildIdentity(id,s.rules),personal=compact&&compactPlans(p.pilot,s.rules).slice(6).some(t=>id===t.id);
+    return button("choose",`<span class="al-build-preview">${tile("t"+id,false,clan)}${roleIcons(id,false,[],s.rules,personal)}</span>
       <span class="al-build-title">${a.name}<small>${info.name}</small></span>${cost(price)}`,
-      "al-build-card "+(id===ui.build?"chosen":p.cash<price?"poor":""),id,p.ready,a.name+" · "+info.name+" · "+price+" chatarra");
+      "al-build-card "+(personal?"al-personal ":"")+(id===ui.build?"chosen":p.cash<price?"poor":""),id,p.ready,a.name+" · "+info.name+" · "+price+" chatarra");
+  }
+  if(compact){
+    const tabs=[{id:0,name:"Defensas",icon:"faction",color:"#efa96b"},{id:2,name:"Economía",icon:"network",color:"#7bdbea"},{id:3,name:"Prototipo",icon:"prototype",color:"#f4d27d"}];
+    const guns=compactPlans(p.pilot,s.rules),protos=[compactPrototype(p)].filter(Boolean);
+    const selected=group===2?[150,151,152,153,154,155,156,158]:group===3?protos.map(t=>t.id):guns.map(t=>t.id);
+    return `<div class="al-switch al-construction-tabs al-compact-tabs">${join(tabs,cat=>pick("rack",cat.id,group,signalIcon(cat.icon,cat.color,"",24)+`<b>${cat.name}</b>`,"al-construction-tab"))}</div>
+      ${group===2?`<div class="al-network-recipe"><span>${resourceIcon("water")}Agua</span>${signalIcon("arrow","#a7dcd8","",16,false)}<span>${resourceIcon("food")}Alimento</span>${signalIcon("arrow","#a7dcd8","",16,false)}<span>${resourceIcon("pure")}Pureza</span><i></i><span>${resourceIcon("network")}Energía</span>${signalIcon("arrow","#a7dcd8","",16,false)}<span>${signalIcon("prototype","#f6d27b","",25)}Prototipo</span></div>`:""}
+      ${group===3&&!selected.length?`<div class="al-prototype-empty">${signalIcon("prototype","#f2cb80","",35)}<b>Recuperá un plano</b>${button("campaign","Ver recompensas")}</div>`:`<div class="al-rack al-compact-rack ${group===2?"works":"guns"}">${join(selected,item)}</div>`}`;
   }
   const guns=group<2?plans[p.pilot].slice(group*10,group*10+10):group===3?prototypes.filter(t=>p.loadout?.weapons.includes(t.id)):[];
   return `<div class="al-switch al-construction-tabs">${join(categories,(cat,i)=>pick("rack",i,group,
@@ -549,10 +586,10 @@ const stripTile=(file,dirs=16,rows=8)=>`<span class="al-ops-model" aria-hidden="
 const gauge=(n,color="#7be4c2")=>`<span class="al-ops-gauge"><i style="width:${Math.max(0,Math.min(100,n))}%;background:${color}"></i></span>`;
 export function missionConfig(cfg){
   return dialog("Plan de expedición",`<h4>Duración y condición de victoria</h4><div class="al-mode-grid">
-    ${join(modes,m=>button("duration",`<strong>${m.minutes===180?(40+20*cfg.level)+" oleadas":m.minutes?m.minutes+" min":"Clásica"}</strong><b>${m.name}</b><small>${m.text}</small>`,
+    ${join(modes,m=>button("duration",`<strong>${m.minutes===360?"∞":m.minutes===180?(40+20*cfg.level)+" oleadas":m.minutes?m.minutes+" min":"Clásica"}</strong><b>${m.name}</b><small>${m.text}</small>`,
       m.minutes===cfg.minutes?"chosen":"",m.minutes))}</div>
     <h4>Misión</h4><div class="al-mission-grid">${join(missions,(m,i)=>button("mission-type",stripTile("objetivo-"+m.icon)+
-      `<span><b>${m.name}</b><small>${m.text}</small></span>`,i===cfg.mission?"chosen":"",i))}</div>
+      `<span><b>${m.name}</b><small>${m.text}</small></span>`,i===cfg.mission?"chosen":"",i,cfg.minutes===360&&i!==0))}</div>
     ${button("close","Confirmar operación","primary block")}`,"wide");
 }
 export function baseSheet(c,id){
@@ -589,9 +626,12 @@ export function gridSummary(s){
     ${gauge(g.efficiency*100,g.efficiency<.8?"#ffb27b":"#71e0d6")}<small>${g.edges.length} conexiones · ${g.capacity?Math.round(g.efficiency*100)+"% de rendimiento":"Sin generadores conectados"}</small></div>`;
 }
 function networkDetail(s,b,p){
-  const g=networkFor(s),node=g.nodes.get(b.site),pairs=g.pairs.get(b.site)||[],own=b.owner===p.id;
+  const g=networkFor(s),node=g.nodes.get(b.site),pairs=g.pairs.get(b.site)||[],own=b.owner===p.id,bonus=materialBonus(s,b),support=g.supportCount?.get(b.site)||0;
   return `<div class="al-grid-status"><div class="al-between"><b>${signalIcon("network","#91e4de","",22)} ${node?.powered?"En red":b.work>=3||towers[b.type]?.reward?"Sin energía":"Autónoma"}</b><small>${node?.powered?Math.round(node.efficiency*100)+"% · "+node.demand+"/"+Math.round(node.capacity):"Generador → relé → edificio"}</small></div>
     ${node?.powered?gauge(node.efficiency*100):""}
+    ${support?`<small class="al-pros">Apoyo de ${support} torres · +${support*15}% daño · +${support*10}% cadencia</small>`:""}
+    ${bonus?'<small class="al-pros">Transporte conectado · +'+Math.round(bonus*100)+'% producción</small>':""}
+    ${s.rules>=7&&b.work===8?'<small>Repara el núcleo cercano · +2 vida por nivel y ronda.</small>':""}
     ${b.work>=3?`<small>Radio de red ${connectionRadius(s,b)} m · Armas ${consumerRadius(s,b)} m</small>`:""}
     ${node?.allied?"<small class='al-pros'>Red compartida con otro comandante.</small>":""}
     ${b.outage>s.clock?`<p class="al-cons">Avería · ${Math.ceil((b.outage-s.clock)/20)} s</p>${button("repair","Reparar · "+cost(p.role===3?9:18),"primary block",b.site,!own&&p.role!==3)}`:""}
@@ -610,20 +650,46 @@ export function engineering(s,p,site){
     ${button("engineer",esc(label),"al-engineer",i,!!plan.error||p.ready)}</div></section>`;
   })}</div><p>${s.ops.terrain.length}/18 obras · Las conducciones blindadas y los puentes atraviesan agua.</p>`,"wide");
 }
+function victoryChecklist(s){
+  const ops=s.ops,goals=needs(s),checks=[];
+  const add=(icon,name,current,total)=>checks.push({icon,name,current,total});
+  add("life","Núcleo",Math.ceil(s.life),ops.minutes===30?25:1);
+  if(!s.endless){
+    add("flag","Oleadas",s.cleared,wavesOf(s));
+    if(ops.mission===0||ops.minutes!==10&&ops.minutes){
+      add("water","Agua",Math.floor(s.water),goals.water);
+      add("food","Alimento",Math.floor(s.food),goals.food);
+      add("clean","Pureza",Math.floor(s.clean),goals.clean);
+    }
+    if(ops.minutes===10||ops.minutes===20||ops.minutes===30)add("crown","Jefes abatidos",s.bosses,ops.minutes/10);
+    if(ops.mission!==0){
+      const count=ops.objectives.filter(o=>ops.mission===4?o.capture>=100:ops.mission===3?o.hp>0:o.arrived&&o.hp>0).length;
+      add("flag",ops.mission===4?"Puestos capturados":ops.mission===3?"Puestos en pie":"Convoyes a salvo",count,ops.objectives.length);
+    }
+    if(ops.minutes===30)add("shield","Jefes escapados",s.escapedBosses,0);
+  }
+  return `<div class="al-victory-list">${checks.map(q=>{
+    const ok=q.total===0?q.current===0:q.current>=q.total;
+    return `<span class="${ok?"complete":"pending"}">${signalIcon(q.icon,ok?"#8ce4ae":"#f2cf93",q.name,18)}<b>${q.name}</b><strong>${q.icon==="life"&&q.total===1?q.current+"%":q.icon==="clean"?q.current+"/"+q.total+"%":q.current+"/"+q.total}</strong></span>`;
+  }).join("")}</div>`;
+}
 export function missionSummary(s,p,compact=false){
   const ops=s.ops,mission=missions[ops.mission],mode=modes.find(m=>m.minutes===ops.minutes);
+  if(s.endless)return `<div class="al-mission-card"><div class="al-between"><b>Supervivencia</b><strong>${Math.ceil(s.life)}% núcleo</strong></div>
+    ${gauge(s.life)}<small>${s.cleared} oleadas · ${Math.round(s.territory)} m de radio · ${s.bosses} jefes</small>
+    ${compact?"":"<p>Defendé el núcleo y ampliá el cerco construyendo dentro del territorio.</p>"}</div>`;
   const progress=Math.round(ops.mission===0?Math.min(100,100*s.clean/needs(s).clean):missionProgress(s)*100);
   return `<div class="al-mission-card"><div class="al-between"><b>${mission.name}</b><strong>${progress}%</strong></div>
-    ${gauge(progress)}<small>${mode.name} ${timed(s)?"· "+markTime(remaining(s)):endurance(s)?"· "+wavesOf(s)+" oleadas":""} · ${s.bosses} jefes</small>
+    ${gauge(progress)}${s.rules>=8?victoryChecklist(s):""}<small>${mode.name} ${timed(s)?"· "+markTime(remaining(s)):s.endless?"· ∞":endurance(s)?"· "+wavesOf(s)+" oleadas":""} · ${s.bosses} jefes</small>
     ${compact?"":`<p>${mission.text}</p><p>${mode.text}</p>${join(ops.objectives,o=>`<div class="al-objective"><b>${o.mobile?"Convoy "+(o.id+1):"Puesto "+(o.id+1)}</b>
       <small>${ops.mission===4?Math.floor(o.capture)+"% control":Math.ceil(o.hp)+"% integridad"} · ${o.arrived?"A salvo":o.guard>0?"Cubierto":"Vulnerable"}</small>
       ${gauge(ops.mission===4?o.capture:o.hp,o.hp<35?"#ec805e":"#76e8be")}${button("focus-objective","Localizar","subtle",o.id)}</div>`)}`}</div>`;
 }
 export function missionHud(s,p,ui){
   if(ui.replay)return "";
-  return button("mission-overview",`<div class="al-mission-mini"><small>${roles[p.role||0].name} · ${endurance(s)?"Maratón":s.ops.minutes?s.ops.minutes+" min":"Clásica"}</small>
-    <b>${missions[s.ops.mission].name}</b><strong>${timed(s)?markTime(remaining(s)):markTime(s.clock)}</strong>
-    ${gauge(100*(s.ops.mission===0?Math.min(1,s.clean/needs(s).clean):missionProgress(s)))}</div>`,"al-mission-button");
+  return button("mission-overview",`<div class="al-mission-mini"><small>${roles[p.role||0].name} · ${s.endless?"Endless":endurance(s)?"Maratón":s.ops.minutes?s.ops.minutes+" min":"Clásica"}</small>
+    <b>${s.endless?"Núcleo":missions[s.ops.mission].name}</b><strong>${s.endless?Math.ceil(s.life)+"%":timed(s)?markTime(remaining(s)):markTime(s.clock)}</strong>
+    ${gauge(s.endless?s.life:100*(s.ops.mission===0?Math.min(1,s.clean/needs(s).clean):missionProgress(s)))}${s.rules>=8?"<small>Ver objetivos de victoria ›</small>":""}</div>`,"al-mission-button");
 }
 export function biomePanel(s){
   if(!modern(s))return "";
@@ -684,7 +750,7 @@ export function replaysView(list,shared=[],compare=[]){
       <div class="al-row">${button("replay-open","Reproducir","primary",r.id)}${button("share-saved","Configuración","",r.id)}
         ${button("replay-file","Descargar","",r.id,!!r.partial)}${button("compare-toggle",compare.includes(r.id)?"✓ Comparar":"Comparar",compare.includes(r.id)?"chosen":"",r.id)}</div></div>
     </section>`):"<p>Las expediciones terminadas aparecerán acá.</p>"}</div>
-    <h3>Configuraciones de otros viajeros</h3><div class="al-shared-list">${shared.length?join(shared,r=>`<div class="al-score"><span><b>${esc(r.name)}</b><small>${maps[r.config.map]?.name||"Planeta"} · ${r.config.minutes===180?"Maratón · "+(40+20*r.config.level)+" oleadas":r.config.minutes?r.config.minutes+" min":"Clásica"} · ${missions[r.config.mission]?.name||"Expedición"}</small></span>
+    <h3>Configuraciones de otros viajeros</h3><div class="al-shared-list">${shared.length?join(shared,r=>`<div class="al-score"><span><b>${esc(r.name)}</b><small>${maps[r.config.map]?.name||"Planeta"} · ${r.config.minutes===360?"Endless · ∞":r.config.minutes===180?"Maratón · "+(40+20*r.config.level)+" oleadas":r.config.minutes?r.config.minutes+" min":"Clásica"} · ${missions[r.config.mission]?.name||"Expedición"}</small></span>
         ${button("shared-load","Usar configuración","primary",r.id)}${r.own?button("unshare","Retirar","danger",r.id):""}</div>`):"<p>Las configuraciones compartidas en el hangar aparecerán aquí cuando estén disponibles.</p>"}</div></main>`;
 }
 export function compareReplays(a,b){
@@ -699,4 +765,25 @@ export function replayControls(r,ui){
   return `<div class="al-replay-controls">${button("replay-toggle",ui.paused?"▶":"Ⅱ","al-tactical-button","","",ui.paused?"Reproducir":"Pausar")}
     ${button("replay-speed",ui.speed+"×")}<input type="range" data-replay-seek min="0" max="${r.total}" value="${r.tick}" aria-label="Posición de la repetición">
     <output>${markTime(r.tick)} / ${markTime(r.total)}</output>${button("replay-exit","Salir")}</div>`;
+}
+
+// Una sola acción concreta por lección, con comprobación en la partida.
+export function lesson(s,ui){
+  if(ui.lesson==null)return "";
+  const steps=[
+    ["1 · Una defensa","air","Construí una torre antiaérea junto al camino.",s.buildings.some(b=>b.work==null)],
+    ["2 · Mezclá elementos","combo","Construí una segunda defensa de otro elemento para activar reacciones.",new Set(s.buildings.filter(b=>b.work==null).map(b=>towers[b.type].el)).size>=2],
+    ["3 · Apoyo","boost","Colocá una potenciadora cerca de otra defensa. Aumenta su daño y cadencia.",s.buildings.some(b=>b.work==null&&basicRole(b.type,s.rules)===5)],
+    ["4 · Agua","water","Abrí Economía. Colocá un pozo para producir agua.",s.buildings.some(b=>b.work===0)],
+    ["5 · Alimento","food","Una huerta transforma agua en alimento.",s.buildings.some(b=>b.work===1)],
+    ["6 · Restauración","clean","El biofiltro transforma las dos reservas en pureza.",s.buildings.some(b=>b.work===2)],
+    ["7 · Energía","spark","Colocá un generador junto a las defensas. Mirá los cables.",s.buildings.some(b=>b.work===3)&&networkFor(s).edges.some(e=>e.power&&e.b.work==null)],
+    ["8 · Prototipo","prototype","Construí el prototipo de práctica dentro de la red.",s.buildings.some(b=>towers[b.type]?.reward&&output(s,b).operational)],
+    ["9 · Recuperación","storage","Tocá un depósito cercano a tus edificios y recuperá sus recursos.",Object.keys(s.ops.recovered||{}).length>0],
+    ["10 · Primera oleada","flag","Pulsá Oleada 1 y mirá el combate. El clima dura varias rondas.",s.cleared>=1],
+    ["11 · Una decisión","combo","Elegí una carta con 1, 2 o 3 y mejorá una torre.",s.cleared>=1&&!s.players[0].choice.length&&s.buildings.some(b=>b.work==null&&b.lv>1)],
+    ["¡Expedición preparada!","crown","Ya podés iniciar una partida completa.",true]
+  ];
+  const [title,icon,text,ok]=steps[Math.min(ui.lesson,steps.length-1)];
+  return `<div class="al-lesson-card">${signalIcon(icon,"#8be8cf","",32)}<div><b>${title}</b><small>${text}</small></div>${button(ui.lesson===steps.length-1?"home":"lesson-next",ui.lesson===steps.length-1?"Terminar":"Siguiente","primary",0,!ok)}</div>`;
 }

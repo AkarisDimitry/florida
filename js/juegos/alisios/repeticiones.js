@@ -5,8 +5,8 @@ import {crew,difficulty} from "./catalogo.js";
 
 const MAX_TICKS=864000,MAX_COMMANDS=160000;
 const verbs=new Set(["build","up","card","gift","sell","toggle","ready","target","study","policy","mark","power","reroll","merge","lead",
-  "role","engineer","combo","support","request","assist","repair"]);
-const planningVerbs=new Set(["build","up","sell","toggle","target","study","policy","merge","lead","role","engineer","gift","request","assist","repair"]);
+  "role","engineer","combo","support","request","assist","repair","recover"]);
+const planningVerbs=new Set(["build","up","sell","toggle","target","study","policy","merge","lead","role","engineer","gift","request","assist","repair","recover"]);
 function validOpening(value,players){
   if(value==null)return [];
   if(!Array.isArray(value)||value.length>128)throw Error("Despliegue inicial inválido.");
@@ -34,7 +34,7 @@ export function validConfig(value){
     !Number.isInteger(value.map)||!maps[value.map]||!Number.isInteger(value.level)||!difficulty[value.level]||
     !Array.isArray(value.pilots)||value.pilots.length<1||value.pilots.length>4||
     value.pilots.some(i=>!Number.isInteger(i)||!crew[i]))throw Error("Configuración de expedición inválida.");
-  return {rules:value.rules===5?5:6,seed:value.seed,map:value.map,level:value.level,pilots:[...value.pilots],...configFor(value,value.pilots.length),opening:validOpening(value.opening,value.pilots.length)};
+  return {rules:value.rules===5?5:value.rules===8?8:value.rules===7?7:6,seed:value.seed,map:value.map,level:value.level,pilots:[...value.pilots],...configFor(value,value.pilots.length),opening:validOpening(value.opening,value.pilots.length)};
 }
 export function exportConfig(s){
   const replay=s.replay;
@@ -60,7 +60,7 @@ export function replayOf(s,id){
   return record;
 }
 export function decodeArtifact(data,{local=false}={}){
-  if(!data||![5,REV].includes(data.revision))throw Error("El archivo necesita el motor Alisios "+REV+".");
+  if(!data||![5,6,7,REV].includes(data.revision))throw Error("El archivo necesita el motor Alisios "+REV+".");
   const config=validConfig({...data.config,rules:data.revision===5?5:data.config?.rules});
   if(data.kind==="alisios-config")return {kind:data.kind,revision:REV,config};
   if(data.kind!=="alisios-replay"||!Number.isInteger(data.ticks)||data.ticks<0||data.ticks>MAX_TICKS||

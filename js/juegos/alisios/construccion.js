@@ -1,5 +1,5 @@
 // Semántica común del menú, de los indicadores del terreno y del archivo.
-import {crew,towers,isTower,WORK,ink,elements,facilities} from "./catalogo.js";
+import {crew,towers,basicRole,combatRoles,isTower,WORK,ink,elements,facilities} from "./catalogo.js";
 import {specialty,clanStyles,modern} from "./identidad.js";
 import {networkFor} from "./logistica.js";
 import {harvestForecast} from "./motor.js";
@@ -29,16 +29,16 @@ export const patternIcons={burst:"burst",line:"pierce",blast:"blast",fork:"swarm
 export const powerIcons=["vortex","cold","clean","acid","spark","wind","speed","cold","life","root",
   "food","blast","cash","spark","clock","pierce","air","water","storage","root","life","acid","gear","spark","clock"];
 
-export function buildIdentity(id){
+export function buildIdentity(id,rules=7){
   const a=towers[id];
   if(!a)return facilitiesUI[id-WORK];
-  const role=specialty(a);
+  const index=basicRole(id,rules),role=index>=0?combatRoles[index]:specialty(a);
   return {icon:role.icon,color:ink[a.el],name:role.name,short:role.text,output:elementIcons[a.el],inputs:a.reward?["network"]:[],
     type:patternIcons[a.mode],element:a.el};
 }
 const warning=(icon,text)=>({icon,text,color:"#ffbe78",warning:true});
 export function installationSignal(s,b,forecast=harvestForecast(s),graph=networkFor(s)){
-  const node=graph.nodes.get(b.site),info=buildIdentity(b.type),flow=forecast.flows.get(b.site),work=b.work;
+  const node=graph.nodes.get(b.site),info=buildIdentity(b.type,s.rules),flow=forecast.flows.get(b.site),work=b.work;
   if(!b.on)return warning("pause","Apagada");
   if(b.outage>s.clock)return warning("repair","Avería · "+Math.ceil((b.outage-s.clock)/20)+" s");
   if(b.stun>0)return warning("jam","Interferencia");

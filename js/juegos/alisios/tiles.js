@@ -23,9 +23,8 @@ function mip(im,level){
 export function scaledArt(c,images,worldSize=CELL){
   const tr=c.getTransform(),scale=Math.sqrt(Math.abs(tr.a*tr.d-tr.b*tr.c));
   const pixels=Math.max(1,worldSize*scale);
-  const level=bound(Math.floor(Math.log2(TILE/pixels)),0,3);
-  if(!level)return images;
-  return {...images,tiles:images.tiles?.map(im=>mip(im,level)),animated:mip(images.animated,level)};
+  const level=im=>im?.width?bound(Math.floor(Math.log2((im.width/10)/pixels)),0,4):0;
+  return {...images,tiles:images.tiles?.map(im=>mip(im,level(im))),animated:mip(images.animated,level(images.animated))};
 }
 export function staticTile(c,images,type,variant,x,y,w,h=w){
   const im=images.tiles?.[Math.floor(type/10)];
@@ -245,7 +244,7 @@ export function terrainPainter(map,scene,paint){
     }
   }
   function draw(c,images,clean,vertical,visibleBounds,ratio,quality,now){
-    const ready=allTilesReady(images),stamp=[ready,!!images.ruins,!!images.objects,!!images.materials,!!images.landmarks,vertical,scene.buildingKey].join("/");
+    const ready=allTilesReady(images),stamp=[ready,images.tiles?.[0]?.width||0,!!images.ruins,!!images.objects,!!images.materials,images.landmarks?.width||0,images.detailReady,vertical,scene.buildingKey].join("/");
     const tier=Math.floor(clean/25);
     if(stamp!==key||tier!==lastClean||!overview){
       clear();key=stamp;lastClean=tier;
@@ -254,7 +253,7 @@ export function terrainPainter(map,scene,paint){
     }
     c.drawImage(overview,0,0,map.width,map.height);
     if(!ready||ratio<overviewScale*1.55)return;
-    const level=ratio>1.15&&quality>.73?2:1.16;
+    const level=ratio>2.2&&quality>.8?3:ratio>1.15&&quality>.73?2:1.16;
     let list=[];
     const {l,t,r,b}=visibleBounds;
     for(let j=Math.max(0,Math.floor(t/CHUNK));j<Math.min(Math.ceil(map.height/CHUNK),Math.ceil(b/CHUNK));j++){

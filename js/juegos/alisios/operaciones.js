@@ -18,12 +18,13 @@ export const modes=[
   {minutes:20,waves:9,name:"Operación",text:"Objetivo de misión, restauración y dos jefes abatidos."},
   {minutes:30,waves:13,name:"Asedio total",text:"Objetivo de misión, restauración, tres jefes, núcleo al 25 % y ningún jefe presente o escapado al cierre."},
   {minutes:0,name:"Expedición clásica",text:"Oleadas completas del mapa, sin cronómetro de expedición."},
+  {minutes:360,name:"Endless",text:"Defendé el centro. Cada nueva construcción permite expandir el perímetro."},
   {minutes:180,name:"Maratón de resistencia",text:"40, 60, 80 o 100 oleadas según dificultad. Entre 1 y 4 horas de combate. Guardado automático."}
 ];
 const cap=(n,a,b)=>Math.min(b,Math.max(a,n));
 export function configFor(cfg,players){
-  const mode=modes.find(m=>m.minutes===cfg.minutes&&(m.minutes!==180||cfg.rules!==5))||modes[3];
-  return {minutes:mode.minutes,mission:Number.isInteger(cfg.mission)&&missions[cfg.mission]?cfg.mission:0,
+  const mode=modes.find(m=>m.minutes===cfg.minutes&&(m.minutes!==180||cfg.rules!==5)&&(m.minutes!==360||cfg.rules>=7))||modes[3];
+  return {minutes:mode.minutes,mission:mode.minutes!==360&&Number.isInteger(cfg.mission)&&missions[cfg.mission]?cfg.mission:0,
     support:supportSnapshot(cfg.support),roles:Array.from({length:players},(_,i)=>{
       const r=cfg.roles?.[i];
       return Number.isInteger(r)&&r>=0&&r<=4?r:players===1?0:1+i;
@@ -32,7 +33,7 @@ export function configFor(cfg,players){
 }
 export function createOperation(s,cfg){
   const map=mapFor(s),v=configFor(cfg,s.players.length),mode=modes.find(m=>m.minutes===v.minutes);
-  const ops={...v,started:false,elapsed:0,rounds:mode.minutes===180?40+s.level*20:mode.waves??map.waves,terrain:[],engineering:0,
+  const ops={...v,started:false,elapsed:0,rounds:mode.minutes===360?Number.MAX_SAFE_INTEGER:mode.minutes===180?40+s.level*20:mode.waves??map.waves,terrain:[],engineering:0,
     event:null,eventLog:[],adapt:null,adaptHistory:[],damage:[0,0,0,0,0],lastDamage:[0,0,0,0,0],
     heat:{damage:{},weak:{}},objectives:[],comboReady:{},combos:0,joint:0,requests:[],requestNext:0,assists:0,aid:[],
     scoutUntil:0,...(modern(s)?{biome:null,biomeWins:0,biomeHistory:[]}: {})};
@@ -56,7 +57,8 @@ export function createOperation(s,cfg){
   return ops;
 }
 export const wavesOf=s=>s.ops?.rounds??mapFor(s).waves;
-export const endurance=s=>s?.ops?.minutes===180;
+export const isEndless=s=>s?.ops?.minutes===360;
+export const endurance=s=>s?.ops?.minutes===180||isEndless(s);
 export const timed=s=>!!s?.ops?.minutes&&!endurance(s);
 export const timeLimit=s=>timed(s)?s.ops.minutes*1200:Infinity;
 export const roundInterval=s=>Math.floor(timeLimit(s)/wavesOf(s));
