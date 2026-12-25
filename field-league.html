@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Field League</title><link rel="stylesheet" href="css/juego-field-league.css" data-fl-style></head>
+<body style="margin:0;background:#18282e"><script type="module">
+import {mount} from './js/juegos/field-league/game.js';
+const params=new URLSearchParams(location.search),preview=params.get('preview')==='harbor',practice=params.get('practice')||false;
+let close;function open(){close=mount({uid:preview?'harbor-preview':'demo',preview,practice,exit(){close();if(preview||practice)location.href='field-league.html';else open();}});}open();
+</script></body></html>

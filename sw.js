@@ -1,7 +1,8 @@
 // Service worker: permite instalar la web como app y abrir el itinerario sin conexión.
 // Los archivos propios se piden primero a la red (así las actualizaciones llegan enseguida) y, si no
 // hay cobertura, se sirven de la copia guardada. Supabase, mapas, rutas y búsquedas van siempre a la red.
-const VERSION = "v37";
+const VERSION = "v60";
+const FIELD_LEAGUE_ASSETS = "viaje-field-league-art-v2";
 const ALISIOS_ASSETS = "viaje-alisios-v8-hd";
 const SHELL = `viaje-shell-${VERSION}`;
 const CDN = `viaje-cdn-${VERSION}`;
@@ -14,6 +15,8 @@ const SHELL_FILES = [
   "js/app.js", "js/config.js", "js/dialogs.js", "js/export.js", "js/geo.js", "js/icons.js",
   "js/images.js", "js/map.js", "js/state.js", "js/store.js", "js/trip.js", "js/util.js", "js/views.js",
   "js/fotos-cache.js",
+  "field-league.html", "field-league-assets.html", "field-league-combat.html", "css/field-league-combat-gallery.css", "css/juego-field-league.css", "js/juegos/field-league.js",
+  ...["ability-info","asset-gallery","architecture","arena","art","art-data","atlas-preview","atlas-worker","battle","bulbasaur-practice","bulbasaur-effects","elemental-vfx","elemental-rules","elemental-rules-v6","battle-spatial","battle-fields-v6","ranged-visuals","ranged-glyphs","ranged-effects","elemental-status-art","battle-rock-art","practice-hud","practice-environment","passives","campaign","capture","combat-power","combat-art","combat-sprites","combat-gallery","tactical-profiles","original-techniques","data","decoration","district-prefetch","district-worker","ecology","effects","encounters","entity-fragments","environment","fauna","forest","game","generation-rules","geography","held-items","hydrology","loadout","low-poly","model-library","network","npc-routines","nursery","obstacles","offline","palette","render-chunks","routes","rules","scene3d","sites","sound","spatial","story","tactics","tiles","tile-data","tile-layout","view","world-art","world-layout","world-map","world-structure"].map(k=>"js/juegos/field-league/"+k+".js"),
   "css/juego-alisios.css", "js/juegos/alisios.js", "js/juegos/alisios/descarga.js", "js/juegos/alisios/marcha-worker.js",
   ...["entorno","catalogo","cartas","bestiario","doctrina","instrumentos","mapas","motor","pintura","caminos","clima-alisios","paisaje","efectos","vista","estadisticas","interfaz","sonido","red","juego","rutas-planeta","geologia","tiles","planeta","registro-torres","efectos-catalogo","migracion","campana","ingenieria","logistica","operaciones","repeticiones","cartografia","operaciones-vista","identidad","biomas","construccion","senales"].map(k=>"js/juegos/alisios/"+k+".js"),
   "css/juego-turno.css", "js/juegos/turno.js", "js/juegos/turno-mundo.js", "js/juegos/turno-3d.js", "js/juegos/turno-partida.js", "js/juegos/turno-red.js",
@@ -76,6 +79,7 @@ self.addEventListener("fetch", (event) => {
   }
   if (request.method !== "GET") return;
   if (url.origin === location.origin && (url.pathname.includes("/img/alisios/") || url.pathname.includes("/audio/alisios/"))) event.respondWith(cacheFirst(request, ALISIOS_ASSETS));
+  else if (url.origin === location.origin && url.pathname.includes("/img/field-league/")) event.respondWith(cacheFirst(request, FIELD_LEAGUE_ASSETS));
   else if (url.origin === location.origin) event.respondWith(networkFirst(request));
   else if (CDN_HOSTS.includes(url.hostname)) event.respondWith(cacheFirst(request));
 });

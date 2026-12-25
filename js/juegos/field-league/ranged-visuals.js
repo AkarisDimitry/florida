@@ -1,0 +1,188 @@
+// Individual visual directions, informed by the mechanics and textual
+// descriptions of the indexed techniques. All glyphs, timing, palettes and
+// trajectories are created by our renderer. No source-game artwork is used.
+const shot=(head,trail,impact,label,options={})=>Object.freeze({
+ kind:'projectile',head,trail,impact,label,count:1,aspect:1,spin:0,flow:1,spread:.12,trailScale:1,motion:'straight',...options
+});
+const ray=(pattern,packet,impact,label,options={})=>Object.freeze({
+ kind:'beam',pattern,packet,impact,label,bands:2,spacing:1,flow:1,turbulence:.2,spread:1,flashes:1,...options
+});
+
+// Keep each recipe explicit: attacks sharing an element can have completely
+// different silhouettes, material, flight and impact.
+export const PROJECTILE_VISUALS=Object.freeze({
+ 6:shot('coin','coin','metal','A tumbling brass coin with a thin glint.',{palette:'gold',motion:'flip',spin:7,aspect:1.05,trailScale:.8}),
+ 13:shot('crescent','blade','slice','A broad fan of cutting air blades.',{count:3,spread:.38,aspect:.76,motion:'flutter',spin:1,flow:.8}),
+ 16:shot('gust','wind','dust','A rolling air funnel with translucent streaks.',{count:2,spread:.24,aspect:1.3,flow:1.25,trailScale:1.3}),
+ 40:shot('needle','needle','toxin','One small pointed venom dart.',{count:1,aspect:2.1,palette:'venom',trailScale:.75,flow:1.6}),
+ 41:shot('twin-needle','needle','toxin','Paired chitin needles, spaced apart.',{count:1,aspect:1.65,spread:.22,flow:1.22}),
+ 42:shot('spike','needle','shard','A narrow flight of pale insect barbs.',{count:1,aspect:2.3,trailScale:1.2,flow:1.6}),
+ 49:shot('shock-ring','pressure','pressure','A sharply expanding ivory pressure front.',{aspect:.44,count:2,flow:1.7,spread:.05,palette:'ivory'}),
+ 51:shot('splash','drip','toxin','Caustic droplets spread into a thin fan.',{count:4,spread:.43,aspect:.84,palette:'venom',flow:1.33}),
+ 52:shot('ember','ember','fire','A small tapered flame shedding hot cinders.',{aspect:1.3,flow:1.45,trailScale:1.1}),
+ 61:shot('bubble','bubble','splash','A narrow flowing chain of glassy bubbles.',{count:4,spread:.22,flow:1.45,aspect:1,trailScale:1.7}),
+ 71:shot('drain-orb','tether','drain','A small green kernel with fine returning energy threads.',{aspect:.8,flow:1.1,trailScale:1.6,palette:'sap'}),
+ 72:shot('drain-orb','tether','drain','Two dense nutrient beads connected by curling filaments.',{count:2,spread:.14,aspect:1.1,flow:1.3,trailScale:1.65,palette:'sap'}),
+ 75:shot('leaf','leaf','slice','A serrated rotating leaf with a visible central vein.',{count:2,spread:.22,aspect:1.45,motion:'flutter',spin:3.4,flow:1.45,palette:'foliage'}),
+ 82:shot('dragon-ring','pressure','shock','A compressed indigo shock front with jagged scales.',{aspect:.65,flow:1.15,palette:'dragon',trailScale:1.4}),
+ 83:shot('vortex','ember','vortex','A narrow rotating column of coiled fire.',{aspect:1.45,motion:'spin',spin:7,flow:1.3,trailScale:1.15}),
+ 84:shot('bolt','arc','electric','A short three-corner electrical jolt.',{aspect:1.65,flow:2.1,trailScale:.8,palette:'volt'}),
+ 88:shot('stone','debris','stone','An irregular rough stone tumbling with mineral dust.',{motion:'spin',spin:4,aspect:1.12,flow:.8,palette:'stone'}),
+ 93:shot('mind-ring','ripple','mind','Small offset psychic ripples bending back into one another.',{count:2,spread:.08,aspect:.7,flow:.9,palette:'mind'}),
+ 94:shot('mind-prism','ripple','mind','A concentrated faceted mental pulse with broad distortion rings.',{aspect:1.15,flow:1.3,palette:'mind',trailScale:1.3}),
+ 101:shot('mirage','wisp','haunt','An elongated dark apparition with two faint eye-lights.',{motion:'wobble',aspect:1.35,flow:.8,palette:'ghost'}),
+ 121:shot('egg','debris','shatter','A large rotating egg with a pale shell and cracked base.',{aspect:1.2,motion:'arc',spin:2,palette:'shell',trailScale:.55}),
+ 123:shot('cloud','mist','toxin','An irregular cloud of murky vapor with flecks of purple.',{count:3,spread:.3,aspect:1.3,motion:'wobble',palette:'smog',flow:.7}),
+ 124:shot('sludge','drip','toxin','A viscous uneven blob leaving heavy droplets.',{aspect:1.15,motion:'wobble',palette:'sludge',trailScale:.9}),
+ 126:shot('fire-orb','ember','star-fire','A dense six-pointed flame burst with a hot centre.',{aspect:1.10,motion:'pulse',flow:1.7,trailScale:1.1,palette:'inferno'}),
+ 129:shot('star','starlight','star','A compact cluster of bright angular stars.',{count:3,spread:.28,motion:'spin',spin:5,aspect:1.05,palette:'gold',flow:1.3}),
+ 131:shot('spike','needle','shard','Small pale steel-like spines in quick succession.',{aspect:1.8,flow:2.5,palette:'ivory',trailScale:.58}),
+ 138:shot('dream','tether','drain','A hollow lilac dream pearl with a retreating filament.',{aspect:.95,motion:'pulse',palette:'dream',trailScale:1.5}),
+ 140:shot('pellet','debris','pressure','Small round pellets flying in a compact grouping.',{count:2,spread:.18,motion:'spin',spin:5,palette:'shell',flow:1.6}),
+ 145:shot('bubble','bubble','splash','Loose small translucent bubbles drifting in an expanding spray.',{count:3,spread:.4,motion:'wobble',aspect:.85,flow:.75,trailScale:.65}),
+ 149:shot('mind-ring','ripple','mind','Variable-width wavy psychic interference.',{count:3,spread:.07,aspect:.65,motion:'pulse',flow:1.55,palette:'mind'}),
+ 155:shot('bone','debris','stone','An asymmetric bone with joint ends, spinning end over end.',{aspect:1.8,motion:'spin',spin:8,palette:'bone',trailScale:.7}),
+ 157:shot('boulder','debris','stone','A group of tumbling heavy rock masses.',{count:3,spread:.38,motion:'arc',spin:2.4,palette:'stone',flow:.8,trailScale:1.05}),
+ 161:shot('tri-orb','tri','tri','Three coloured channels rotating around a white centre.',{aspect:1.12,motion:'orbit',spin:4,palette:'prism',trailScale:1.7,flow:1.4}),
+ 173:shot('sound-wave','sonic','pressure','A low, irregular sound-wave packet.',{aspect:.52,count:2,spread:.1,motion:'pulse',flow:.75,palette:'lavender'}),
+ 181:shot('snow','frost','frost','A fan of small granular snow crystals.',{count:5,spread:.45,motion:'flutter',aspect:.75,palette:'frost',flow:.9}),
+ 188:shot('sludge-bomb','drip','toxin-bomb','A heavy pressurised sphere of purple sludge.',{aspect:1.03,motion:'arc',spin:2.4,palette:'sludge',trailScale:1.3}),
+ 189:shot('mud-splash','drip','mud','A thin spray of earthy wet particles.',{count:3,spread:.37,aspect:.72,palette:'mud',flow:.95}),
+ 190:shot('ink-drop','drip','ink','A dark, glossy spray of liquid ink.',{count:3,spread:.28,aspect:1.25,palette:'ink',flow:1.4}),
+ 192:shot('electric-orb','arc','electric-bomb','A massive spinning core encased by triangular electrical arcs.',{aspect:1.05,motion:'pulse',flow:2.2,palette:'volt',trailScale:1.4}),
+ 196:shot('ice-gust','frost','frost','A long pale gust carrying slender ice chips.',{count:3,spread:.3,aspect:1.45,palette:'frost',flow:1.3,trailScale:1.35}),
+ 202:shot('drain-orb','tether','drain','Three bright nutrient nodes with strong linked filaments.',{count:3,spread:.22,motion:'orbit',palette:'sap',flow:1.55,trailScale:1.8}),
+ 237:shot('rune','rune','adaptive','An opaque runic orb that takes the resolved elemental colour.',{motion:'spin',spin:3.8,aspect:1,flow:1.15}),
+ 239:shot('tornado','wind','vortex','A tightening spiral wind column with a violet edge.',{aspect:.55,motion:'wobble',flow:1.7,palette:'dragon'}),
+ 243:shot('mirror','reflection','reflect','A wide faceted reflecting plate that flashes when released.',{aspect:.65,motion:'flip',spin:4.5,palette:'mind',trailScale:1.2}),
+ 246:shot('ancient-stone','debris','stone','A textured fossil-like cluster of luminous mineral.',{count:2,spread:.2,motion:'orbit',spin:2,palette:'amber',flow:.85}),
+ 247:shot('shadow-orb','wisp','haunt','A dark irregular orb with a violet rim and drifting shadows.',{aspect:1.0,motion:'pulse',palette:'ghost',flow:1.25,trailScale:1.15}),
+ 248:shot('mind-prism','rune','delayed','A delayed psychic marker, followed by a falling concentration of energy.',{motion:'column',aspect:.8,palette:'mind',flow:.9}),
+ 253:shot('sound-wave','sonic','pressure','Alternating wide waves of loud vibration.',{count:3,spread:.13,aspect:.55,flow:1.45,palette:'ivory'}),
+ 255:shot('pressure-orb','pressure','shock','A compressed projectile whose body expands with the stockpiled energy.',{motion:'pulse',aspect:1.24,flow:1.2,palette:'ivory',trailScale:1.4}),
+ 304:shot('sound-wave','sonic','pressure','A broad stepped wave of resonating pressure.',{aspect:.48,count:3,spread:.16,flow:1.9,palette:'ivory',trailScale:1.35}),
+ 311:shot('weather-orb','weather','adaptive','A translucent sphere filled with the current weather element.',{motion:'pulse',spin:1,aspect:1,flow:1.3,trailScale:1.3}),
+ 314:shot('crescent','blade','slice','Two long thin translucent wind edges crossing each other.',{count:2,spread:.26,aspect:1.8,motion:'flutter',spin:1.6,flow:1.4}),
+ 318:shot('scale','pollen','swarm','Silver scales drifting in a glimmering fan.',{count:5,spread:.44,aspect:.8,motion:'flutter',palette:'silver',flow:.95,trailScale:1.25}),
+ 323:shot('water-orb','foam','splash-bomb','A large body of surging water, proportional to remaining HP.',{aspect:1.6,count:2,spread:.17,flow:1.35,palette:'water',trailScale:1.7}),
+ 326:shot('mind-ring','ripple','mind','A nearly transparent prism of unusual psychic waves.',{aspect:.82,count:2,spread:.12,flow:1.15,palette:'dream'}),
+ 329:shot('ice-prism','frost','freeze','An extremely bright angular kernel of deep cold.',{count:1,aspect:.96,motion:'pulse',flow:.75,palette:'frost',trailScale:1.5}),
+ 330:shot('mud-wave','foam','mud','A wide sediment-filled surge with brown foam.',{count:2,spread:.22,aspect:1.65,flow:1.05,palette:'mud-water',trailScale:1.4}),
+ 331:shot('seed','needle','seed','One small ridged seed shot at high speed.',{aspect:1.6,spin:1.8,flow:2.15,palette:'seed',trailScale:.72}),
+ 333:shot('icicle','frost','shard','A long sharp icicle with a transparent tip.',{aspect:2.25,flow:1.8,palette:'ice',trailScale:.92}),
+ 341:shot('mud-ball','drip','mud','A rounded clump of wet mud with trailing sediment.',{aspect:1.2,motion:'wobble',palette:'mud',flow:1.15}),
+ 345:shot('magic-leaf','starlight','slice','A luminous curved leaf with motes of yellow and emerald.',{count:3,spread:.20,motion:'flutter',spin:2.8,palette:'magic-leaf',flow:1.35}),
+ 350:shot('stone','debris','stone','Compact hard stones with sharp mineral facets.',{aspect:.86,motion:'spin',spin:6,flow:1.55,palette:'stone',trailScale:.8}),
+ 352:shot('water-ring','foam','splash','A pulsing round blue wave with a foamy central ring.',{aspect:1.04,motion:'pulse',flow:1.55,palette:'water'}),
+ 362:shot('salt-orb','foam','splash','A compressed briny water pearl with white salt specks.',{aspect:1.08,motion:'pulse',flow:1.05,palette:'brine'}),
+ 368:shot('metal-orb','reflection','reflect','A jagged reflective mass that concentrates retaliatory force.',{aspect:1.25,motion:'flip',spin:5.4,palette:'steel',trailScale:1.3}),
+ 376:shot('card','rune','slice','A spinning rectangle of luminous card-like energy.',{aspect:.82,motion:'flip',spin:7,palette:'lavender',flow:1.25}),
+ 378:shot('tendril','tether','pressure','A twisting ribbon of compressed pressure around the target.',{aspect:1.65,motion:'spin',spin:4,palette:'ivory',trailScale:1.25}),
+ 396:shot('aura-orb','aura','aura','A focused deep-blue sphere surrounded by balanced white aura arcs.',{aspect:1.0,motion:'spin',spin:3.1,palette:'aura',flow:1.2,trailScale:1.1}),
+ 399:shot('dark-ring','dark','haunt','A sequence of dark hollow curved pulses.',{count:3,spread:.06,aspect:.63,flow:1.6,palette:'dark'}),
+ 402:shot('seed-shell','seed','seed-bomb','A heavy fibrous seed shell following a high lobbing arc.',{aspect:1.15,motion:'arc',spin:2.7,palette:'seed',trailScale:.8}),
+ 403:shot('air-blade','blade','slice','A single broad sweeping edge of compressed air.',{aspect:2.15,motion:'flutter',spin:1.0,palette:'wind',flow:1.65}),
+ 405:shot('bug-wave','sonic','swarm','Fine angular vibration rings with insect-scale particles.',{count:3,spread:.12,aspect:.54,flow:2.4,palette:'insect'}),
+ 406:shot('dragon-orb','dragon','shock','A violet draconic energy mass with repeating angular crest waves.',{aspect:1.5,motion:'pulse',flow:1.35,palette:'dragon',trailScale:1.65}),
+ 410:shot('vacuum','pressure','pressure','A thin pale air blade with a compressed leading edge.',{aspect:1.6,count:1,flow:2.25,palette:'ivory',trailScale:.85}),
+ 411:shot('focus-orb','pressure','shock','A heavy amber pressure sphere with a tightly defined core.',{aspect:1.0,motion:'pulse',flow:1.7,palette:'focus',trailScale:1.35}),
+ 412:shot('energy-orb','leaf','growth','An emerald crystal sphere with orbiting leaf fragments.',{count:1,aspect:1.07,motion:'orbit',spin:3.7,palette:'magic-leaf',flow:1.25}),
+ 420:shot('ice-shard','frost','shard','A thin sharp blue ice shard released at high velocity.',{aspect:1.9,flow:2,palette:'ice',trailScale:.7}),
+ 426:shot('mud-bomb','drip','mud','A hard-packed earthy sphere with a breaking crust.',{aspect:1.05,motion:'arc',spin:2.4,palette:'mud',trailScale:.8}),
+ 429:shot('mirror-shard','reflection','reflect','A rapid silver flash from an angled metallic facet.',{aspect:1.9,motion:'flip',spin:5,palette:'steel',flow:1.6}),
+ 434:shot('meteor','meteor','meteor','Several indigo comet fragments with hot luminous tails.',{count:3,spread:.42,motion:'arc',aspect:1.55,flow:1.6,palette:'meteor',trailScale:1.8}),
+ 441:shot('garbage','debris','toxin-bomb','An angular cluster of contaminated refuse and sludge.',{aspect:1.1,motion:'spin',spin:3.8,palette:'garbage',trailScale:1.0}),
+ 443:shot('magnet','metal','metal-bomb','A dense metal bomb with opposing poles and small bolts.',{aspect:1.05,motion:'flip',spin:4.8,palette:'steel',flow:1.3}),
+ 466:shot('ghost-gust','wisp','haunt','A spectral ribbon with hollow shadows on its edge.',{aspect:1.55,count:2,spread:.27,motion:'wobble',palette:'ghost',flow:.82}),
+ 473:shot('mind-shard','ripple','mind-shard','Sharp solid mental fragments surrounded by distortion.',{count:3,spread:.25,aspect:1.35,motion:'spin',spin:2.2,palette:'mind',flow:1.5}),
+ 474:shot('venom-orb','drip','toxin','A narrow acidic fluid packet with a luminous poison core.',{aspect:1.55,count:2,spread:.14,palette:'venom',flow:1.3}),
+ 479:shot('stone','debris','stone','A dense pointed rock with a steep weighted trajectory.',{aspect:1.4,motion:'arc',spin:2.6,palette:'stone',flow:1.2}),
+ 481:shot('flame-bomb','ember','fire-bomb','A compressed flame with a fissured shell that bursts at contact.',{aspect:1.05,motion:'pulse',palette:'inferno',flow:1.5,trailScale:1.15}),
+ 486:shot('electric-orb','arc','electric','A rounded electric orb wrapped in triangular charge loops.',{motion:'orbit',spin:5,aspect:1.03,palette:'volt',flow:2,trailScale:1.2}),
+ 496:shot('song-wave','sonic','pressure','A smooth rhythmic ring packet carrying a bright note-like glint.',{aspect:.66,count:2,spread:.11,flow:1.2,palette:'lavender'}),
+ 497:shot('echo-wave','sonic','pressure','A succession of increasingly wide repeated echo fronts.',{aspect:.5,count:3,spread:.13,flow:1.6,palette:'ivory',trailScale:1.45}),
+ 499:shot('clear-cloud','mist','cleanse','A pale lavender opaque clump that breaks into a cleansing cloud.',{aspect:1.25,motion:'wobble',palette:'pale-smog',flow:.85}),
+ 500:shot('stored-orb','rune','mind','A bright mental kernel with orbiting charge shards, scaling with stored power.',{aspect:1,motion:'orbit',spin:3.2,palette:'mind',trailScale:1.4}),
+ 506:shot('hex','dark','haunt','An angular violet spectral ring with a hollow centre.',{aspect:.95,motion:'spin',spin:5.4,palette:'ghost',trailScale:1.1}),
+ 510:shot('flame-fan','ember','fire','A broad flash of red flame licking forward.',{count:3,spread:.28,aspect:1.3,palette:'inferno',flow:1.45}),
+ 517:shot('inferno','ember','column-fire','A dense vertical column of flame with a narrow approach.',{aspect:.55,motion:'column',palette:'inferno',flow:1.65,trailScale:1.1}),
+ 518:shot('water-column','foam','column-water','A thick vertical fold of water rising at the impact point.',{aspect:.64,motion:'column',palette:'water',flow:1.24,trailScale:1.25}),
+ 519:shot('fire-column','ember','column-fire','A tightly coiled flame pillar with an incandescent centre.',{aspect:.64,motion:'column',palette:'inferno',flow:1.42,trailScale:1.2}),
+ 520:shot('root-column','leaf','column-grass','A rising tangle of roots and leaves with a green central stalk.',{aspect:.62,motion:'column',palette:'foliage',flow:1.14}),
+ 521:shot('electric-dart','arc','electric','A narrow electric dash-shaped packet with a snapping tail.',{aspect:2.1,palette:'volt',flow:2.35,trailScale:.9}),
+ 522:shot('bug-wave','pollen','swarm','Uneven pulses of small lime scales and wing-shaped streaks.',{count:3,spread:.27,aspect:.8,palette:'insect',flow:1.4}),
+ 524:shot('ice-gust','frost','frost','A narrow white exhalation studded with sharp frost shards.',{count:3,spread:.18,aspect:1.7,palette:'frost',flow:1.6}),
+ 540:shot('psy-prism','ripple','mind-shard','A large concentrated psychic crystal surrounded by pressure shards.',{count:2,spread:.15,aspect:1.5,motion:'pulse',palette:'mind',flow:1.45,trailScale:1.3}),
+ 555:shot('dark-wave','sonic','pressure','A jagged, low-frequency dark sound front.',{count:2,spread:.13,aspect:.55,palette:'dark',flow:1.25}),
+ 562:shot('gas-burst','mist','toxin-bomb','A dense, uneven burst of coloured toxic gas.',{count:3,spread:.3,aspect:1.4,palette:'smog',flow:.8,motion:'wobble',trailScale:1.25}),
+ 574:shot('voice-star','sonic','star','A soft rose-coloured voice pulse with small luminous stars.',{count:2,spread:.18,aspect:.7,palette:'fairy',flow:1.05}),
+ 577:shot('heart','tether','drain','A compact rose heart-like spark with a returning lifeline.',{motion:'pulse',aspect:1,flow:1,palette:'fairy',trailScale:1.55}),
+ 584:shot('fairy-gust','starlight','star','A curling breeze of pink and gold motes.',{count:4,spread:.37,aspect:1.32,palette:'fairy',flow:.95}),
+ 585:shot('moon-orb','starlight','lunar','A silver-pink lunar sphere with mineral shading and a violet rim.',{aspect:1,motion:'pulse',palette:'lunar',flow:1.1,trailScale:1.45}),
+ 611:shot('swarm','pollen','swarm','A loose swarm of small dark green flying specks.',{count:6,spread:.42,motion:'orbit',spin:3.5,palette:'insect',flow:.95}),
+ 664:shot('song-bubble','bubble','splash','Iridescent bubbles moving in a rhythmic pearl-coloured fan.',{count:4,spread:.3,aspect:.9,motion:'wobble',palette:'aria',flow:1.45,trailScale:1.5}),
+ 676:shot('pollen-puff','pollen','swarm-bomb','A grainy golden pollen ball with an exploding powder halo.',{aspect:1.05,motion:'pulse',palette:'pollen',flow:.85,trailScale:1.15}),
+ 799:shot('dragon-scale','shard','shard','A narrow volley of tapered indigo armour scales.',{aspect:1.7,motion:'spin',spin:5.5,palette:'dragon',flow:1.7,trailScale:.85}),
+ 804:shot('rising-bolt','arc','column-electric','Triangular electric arcs that climb at the impact site.',{aspect:.7,motion:'column',palette:'volt',flow:2}),
+ 805:shot('terrain-orb','rune','adaptive','A layered elemental pulse whose core reflects the active terrain.',{aspect:1.05,motion:'pulse',flow:1.35,trailScale:1.15}),
+ 851:shot('gem-orb','shard','prism','A crystalline elemental projectile with faceted white edges.',{aspect:1.1,motion:'spin',spin:4.4,flow:1.45,trailScale:1.3}),
+ 914:shot('angel-wave','sonic','star','A wide radiant voice wave with paired star-shaped highlights.',{count:3,spread:.22,aspect:.65,palette:'fairy',flow:1.5,trailScale:1.2}),
+ 10021:shot('hook','wind','slice','An airborne crescent hook that catches the target.',{aspect:1.5,motion:'flutter',spin:1.8,palette:'wind',flow:1.2}),
+ 10035:shot('pellet','debris','stone','A compact mineral pellet with a high falling arc.',{motion:'arc',spin:3.6,aspect:1.13,palette:'stone',trailScale:.65}),
+ 10036:shot('return-shard','metal','metal','A curved metallic shard rotating and returning.',{aspect:1.65,motion:'spin',spin:7,palette:'steel',flow:1.1,trailScale:1.2}),
+ // The signature water field also has a visible airborne source.
+ 250:shot('water-ring','foam','vortex','A rotating water kernel that opens into a whirlpool.',{aspect:.8,motion:'spin',spin:6,palette:'water',flow:1.6})
+});
+
+export const BEAM_VISUALS=Object.freeze({
+ 53:ray('flame-jet','flame','fire','Rolling layered flames with red shells and white-hot cores.',{bands:3,spacing:.95,flow:1.32,turbulence:.30,spread:1.10,palette:'inferno'}),
+ 55:ray('water-stream','drop','splash','A short narrow water jet with a pointed pressure core.',{bands:2,spacing:1.7,flow:1.55,turbulence:.12,spread:.83,palette:'water'}),
+ 56:ray('water-surge','water-crest','splash-bomb','A thick braided high-pressure current with rolling white foam.',{bands:3,spacing:1.2,flow:1.38,turbulence:.34,spread:1.2,palette:'water',flashes:1.15}),
+ 58:ray('ice-lance','ice-prism','freeze','Angular ice facets enclosing a cold luminous lance.',{bands:2,spacing:1.04,flow:1.07,turbulence:.12,palette:'ice'}),
+ 60:ray('psychic-rings','mind-ring','mind','Nested tilted rose and lilac rings of mental energy.',{bands:3,spacing:1.1,flow:1.1,turbulence:.18,palette:'mind'}),
+ 62:ray('aurora-ribbon','prism','frost','A spectral ribbon with separate bands of refracted colour.',{bands:4,spacing:1.45,flow:.9,turbulence:.30,palette:'aurora'}),
+ 63:ray('pressure-lance','pressure','shock','A broad white-hot pressure beam with strong axial streaks.',{bands:4,spacing:1.2,flow:1.6,turbulence:.16,spread:1.18,palette:'ivory',flashes:1.35}),
+ 76:ray('solar-filaments','solar-cell','growth','A concentrated green-gold beam threaded with flowing filaments.',{bands:4,spacing:.95,flow:1.35,turbulence:.22,spread:1.13,palette:'solar',flashes:1.25}),
+ 85:ray('lightning-forks','bolt','electric','A bold angular lightning channel with triangular forks and discontinuous edges.',{bands:4,spacing:.9,flow:1.6,turbulence:.8,spread:1.09,palette:'volt',flashes:1.35}),
+ 117:ray('counter-pulse','pressure','pressure','A circular force retaliation after storing damage.',{bands:2,spacing:1.3,flow:.9,turbulence:.18,palette:'ivory'}),
+ 225:ray('dragon-breath','dragon-scale','shock','A tapered stream of indigo scales and jagged breaths.',{bands:3,spacing:1.15,flow:1.05,turbulence:.34,palette:'dragon'}),
+ 308:ray('water-cannon','water-crest','splash-bomb','A heavy pressurised jet with long dense packets and angular recoil waves.',{bands:4,spacing:1.6,flow:1.6,turbulence:.28,spread:1.22,palette:'water',flashes:1.35}),
+ 315:ray('flame-burst','flame-lobe','fire-bomb','A wider white-hot exhaust plume with incandescent turbulent edges.',{bands:4,spacing:1.45,flow:1.9,turbulence:.42,spread:1.3,palette:'inferno',flashes:1.35}),
+ 324:ray('signal-dashes','scale','swarm','Alternating segmented green and violet light packets in two parallel rails.',{bands:2,spacing:.80,flow:1.8,turbulence:.08,palette:'signal'}),
+ 351:ray('lightning-step','bolt','electric','Broad single triangular chevrons flashing along the path.',{bands:2,spacing:1.42,flow:2,turbulence:.65,palette:'volt'}),
+ 408:ray('gem-refraction','gem','shard','A narrow faceted crystal path with mineral prisms that refract light.',{bands:2,spacing:1.05,flow:.95,turbulence:.12,palette:'gem'}),
+ 430:ray('metal-streak','steel-lance','reflect','A brilliant silver beam with long laminar shards and thin highlights.',{bands:3,spacing:1.3,flow:1.42,turbulence:.1,palette:'steel'}),
+ 451:ray('lightning-lattice','electric-orb','electric','A controlled thin electric rail with nested triangular charge packets.',{bands:2,spacing:1.22,flow:1.15,turbulence:.48,palette:'volt'}),
+ 491:ray('acid-spray','splash','toxin','A fan-shaped corrosive stream with bright dripping edges.',{bands:2,spacing:.88,flow:1.3,turbulence:.44,spread:1.2,palette:'venom'}),
+ 503:ray('steam-jet','water-crest','splash','A turbulent hot-water jet whose edges give off steam.',{bands:3,spacing:1.3,flow:1.23,turbulence:.38,palette:'steam',flashes:1.12}),
+ 573:ray('freeze-needle','ice-shard','freeze','A fine focused cryogenic stream with backward-pointing frost crystals.',{bands:2,spacing:.85,flow:1.35,turbulence:.12,palette:'frost'}),
+ 595:ray('mystic-flame','flame','fire','A braided ribbon of amber flames edged with rose-violet heat.',{bands:2,spacing:1.15,flow:1.1,turbulence:.35,palette:'mystic'}),
+ 669:ray('solar-blade','solar-cell','slice','Gathered golden light released as one long sweeping blade.',{bands:1,spacing:1.4,flow:1,turbulence:.03,palette:'solar'}),
+ 796:ray('steel-lattice','steel-lance','metal-bomb','A saturated metallic beam of interlocking slanted silver segments.',{bands:4,spacing:.9,flow:1.5,turbulence:.12,spread:1.16,palette:'steel',flashes:1.25}),
+ 800:ray('meteor-stream','meteor','meteor','A dark violet channel carrying brighter crystalline comet fragments.',{bands:3,spacing:1.35,flow:1.07,turbulence:.32,spread:1.1,palette:'meteor'}),
+ 886:ray('cold-stream','water-crest','frost','A thin pale blue current with drifting icy mist.',{bands:2,spacing:1.45,flow:1.1,turbulence:.22,palette:'frost'})
+});
+
+const basicShots={
+ 3:shot('gust','wind','dust','Basic gust.',{aspect:1.2}),
+ 4:shot('needle','needle','toxin','Basic venom dart.',{aspect:1.7,palette:'venom'}),
+ 6:shot('stone','debris','stone','Basic stone chip.',{motion:'spin',spin:4,palette:'stone'}),
+ 8:shot('mirage','wisp','haunt','Basic ghost wisp.',{motion:'wobble',palette:'ghost'}),
+ 10:PROJECTILE_VISUALS[52],11:shot('water-drop','foam','splash','Basic water dart.',{aspect:1.4,palette:'water'}),
+ 14:shot('mind-ring','ripple','mind','Basic mental pulse.',{palette:'mind'}),
+ 15:shot('ice-shard','frost','shard','Basic ice chip.',{aspect:1.4,palette:'ice'}),
+ 16:shot('dragon-ring','dragon','shock','Basic dragon pulse.',{palette:'dragon'}),
+ 18:shot('star','starlight','star','Basic fairy spark.',{palette:'fairy'})
+};
+const basicRay=ray('lightning-step','bolt','electric','Short angular electric spark.',{bands:1,spacing:1.2,flow:1.8,turbulence:.6,palette:'volt'});
+export function rangedVisualFor(move){
+ if(!move)return null;
+ if(move.slug==='basic')return move.shape==='beam'?basicRay:basicShots[move.type]||null;
+ if(move.pilotKit?.kind==='seed'&&move.id===250)return PROJECTILE_VISUALS[250];
+ return PROJECTILE_VISUALS[move.id]||BEAM_VISUALS[move.id]||null;
+}
+export function beamVisualFor(move){
+ return BEAM_VISUALS[move?.id]||(
+ move?.type===13?basicRay:ray('pressure-lance','pressure','pressure','Elemental energy stream.')
+ );
+}

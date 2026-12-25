@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field League | Combat gallery</title>
+<link rel="stylesheet" href="css/field-league-combat-gallery.css">
+</head>
+<body>
+<header><a href="field-league.html">← Field League</a><h1>Combat gallery</h1><a href="field-league-assets.html">World assets</a></header>
+<main>
+ <aside>
+  <label for="search">Find a technique</label><input id="search" placeholder="Search by name" autocomplete="off">
+  <div class="filters"><label>Element<select id="element"><option value="">All elements</option></select></label><label>Role<select id="role"><option value="">All roles</option></select></label></div>
+  <label>Attack shape<select id="shape"><option value="">All attacks</option><option value="ranged">Reviewed ranged effects</option><option value="projectile">Projectiles</option><option value="beam">Beams</option><option value="area">Areas</option><option value="reach">Reach</option><option value="melee">Melee</option></select></label>
+  <p id="count" aria-live="polite"></p><div id="moves" role="list"></div>
+ </aside>
+ <section class="preview">
+  <div class="heading"><div><p id="classification"></p><h2 id="title"></h2></div><div class="metric"><span>Focus</span><strong id="focus"></strong></div><div class="metric"><span>Cooldown</span><strong id="cooldown"></strong></div></div>
+  <div class="arena"><canvas id="preview" width="704" height="384" aria-label="Animated technique preview"></canvas><span id="phase"></span></div>
+  <div class="settings"><label>Direction <input id="direction" type="range" min="0" max="15" step="1" value="2"></label><label>Scale <select id="scale"><option value="2">Small</option><option value="4" selected>Medium</option><option value="6">Large</option></select></label><label>Phase <select id="sequence"><option value="all">Full sequence</option><option value="prep">Preparation</option><option value="active">Release</option><option value="impact">Impact</option><option value="loop">Loop</option></select></label><button id="toggle">Pause</button></div>
+  <div class="details"><div><small>Nominal power</small><b id="power"></b></div><div><small>Tactical potency</small><b id="potency"></b></div><div><small>Range</small><b id="range"></b></div><div><small>Wind-up</small><b id="windup"></b></div><div><small>Recovery</small><b id="recovery"></b></div><div><small>Animation</small><b id="frames"></b></div><div><small>Native size</small><b id="native"></b></div></div>
+  <p id="visual"></p><p id="description"></p>
+ </section>
+</main>
+<script type="module" src="js/juegos/field-league/combat-gallery.js"></script>
+</body></html>
