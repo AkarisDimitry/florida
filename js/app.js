@@ -7,7 +7,7 @@ import { batchLocator, photoLocationEnabled } from "./fotoloc.js";
 import { PHOTO_ACCEPT } from "./formatos.js";
 import { icon } from "./icons.js";
 import { $, $$, esc, guarded, toast, hasCoords, reducedMotion, schemaHint, authHint, utc, capitalize, fmtDayShort, todayIso } from "./util.js";
-import { allDays, locatedStops, stopsOfDay, currentRoutes, onRoutesChange, photosNewestFirst, dayTargets, friendsNow } from "./trip.js";
+import { allDays, locatedStops, stopsOfDay, currentRoutes, onRoutesChange, photosNewestFirst, dayTargets, friendsNow, syncTripDates } from "./trip.js";
 import { loadWeather } from "./weather.js";
 import { startSharing, stopSharing } from "./live.js";
 import { cityName, nearbyWiki } from "./places.js";
@@ -27,6 +27,7 @@ import { initAvisos, syncAvisos, showAlert, goTo } from "./avisos.js";
 import { initPhotoCache, syncPhotoCache, keepPhotosOffline } from "./fotos-cache.js";
 import { saveCopy, readCopy, clearCopies } from "./copia.js";
 import { chatBatch, announcePhotos } from "./anunciar.js";
+import { initDoubleTap } from "./doble-toque.js";
 import { initEncuentro, syncEncuentro, encuentroActions, meetupsAvailable, activeMeetup } from "./encuentro.js";
 import { renderJuegos, gameAction, syncGames, gameEvent, loadGames, gamesLoaded } from "./juegos/carga.js";
 import { renderEntrenos, syncEntrenos, trainActions, trainEvent } from "./entrenos/index.js";
@@ -69,6 +70,8 @@ function saveSnapshot() {
 const isNetworkError = (err) => err instanceof TypeError || /fetch|network|failed to/i.test(err?.message || "");
 let dataOwner;
 
+const celebrations = async () => (await import("./celebraciones.js")).checkCelebrations();
+
 async function refresh() {
   const supabase = ctx.store.mode === "supabase";
   const owner = ctx.store.user?.id;
@@ -91,14 +94,17 @@ async function refresh() {
       });
       if (ctx.store.user?.id !== owner) return;
       Object.assign(state, data, { offline: false });
+      syncTripDates();
       if (supabase && state.member) saveSnapshot();
       else if (supabase) clearCopies();
     }
   } catch (err) {
     if (ctx.store.user?.id !== owner) return;
     const snapshot = supabase && owner ? readCopy("", owner) : null;
-    if (snapshot && isNetworkError(err)) Object.assign(state, snapshot, { offline: true });
-    else {
+    if (snapshot && isNetworkError(err)) {
+      Object.assign(state, snapshot, { offline: true });
+      syncTripDates();
+    } else {
       console.error(err);
       toast(err.message || "No se pudieron cargar los datos");
     }
@@ -109,6 +115,7 @@ async function refresh() {
   refreshEnvironment();
   syncPresence();
   syncAvisos();
+  afterStartup(celebrations);
   if (supabase && state.member && !state.offline) {
     afterStartup(keepPhotosOffline); // en segundo plano, solo lo que falte
     announcePhotos(); // fotos subidas que aún no se han publicado en el chat
@@ -123,6 +130,7 @@ function showSavedCopy() {
   dataOwner = owner;
   ctx.store.seed(saved);
   Object.assign(state, saved, { offline: navigator.onLine === false });
+  syncTripDates();
   syncPhotoCache();
   render();
   refreshEnvironment();
@@ -413,6 +421,7 @@ function applyPlanFilter() {
     }
     section.hidden = filtering && !any;
   }
+  for (const block of main.querySelectorAll(".free-days")) block.hidden = filtering;
   const none = main.querySelector(".filter-empty");
   if (none) none.hidden = !filtering || shown > 0;
 }
@@ -631,7 +640,7 @@ const actions = {
   profile: () => openProfile(),
   upload: () => requireName() && $("#photo-input").click(),
   "open-photo": ({ id }) => showPhoto(id),
-  add: ({ day, category }) => openActivity({ day: day || undefined, category }),
+  add: ({ day, category, title }) => openActivity({ day: day || undefined, category, title }),
   edit: ({ id }) => openActivity({ id }),
   delete: async ({ id }) => {
     const a = state.activities.find((x) => x.id === id);
@@ -922,6 +931,7 @@ for (const tab of $$("#tabbar .tab")) {
   tab.addEventListener("click", () => setView(tab.dataset.view));
 }
 initChat();
+initDoubleTap(); // ❤️ con doble toque en cualquier foto
 initUpdates(); // aviso de «versión nueva» (compara version.json)
 $("#data-btn").innerHTML = icon("more", 22);
 $(".people-ico").innerHTML = icon("users", 17);

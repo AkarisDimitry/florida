@@ -363,7 +363,8 @@ function bindLightbox() {
 
   // Doble toque en la foto: ❤️ (con un corazón que salta). No quita la reacción si ya estaba.
   stage.addEventListener("dblclick", () => {
-    if (!state.lightboxId || !likeOnce("photo", state.lightboxId)) return;
+    if (!state.lightboxId) return;
+    likeOnce("photo", state.lightboxId);
     const heart = Object.assign(document.createElement("span"), { className: "heart-pop", textContent: "❤️" });
     heart.setAttribute("aria-hidden", "true");
     stage.append(heart);
@@ -439,6 +440,7 @@ export function openSettings() {
   $("#live-toggle").checked = Boolean(state.sharing);
   $("#photo-loc-toggle").checked = settings.locatePhotos !== false;
   $("#photo-chat-toggle").checked = settings.photosToChat !== false;
+  $("#celebrations-toggle").checked = settings.celebrations !== false;
   settingsDialog.showModal();
   iaSettingsOpen(); // tarjeta «IA»: estado de la función, pasos y gasto de hoy
 }
@@ -467,6 +469,7 @@ function bindSettings() {
   });
   $("#home-view").addEventListener("change", (event) => setSetting("home", event.target.value));
   $("#photo-loc-toggle").addEventListener("change", (event) => setSetting("locatePhotos", event.target.checked)); // fotos sin GPS: poner mi ubicación
+  $("#celebrations-toggle").addEventListener("change", (event) => setSetting("celebrations", event.target.checked));
   $("#photo-chat-toggle").addEventListener("change", (event) => setSetting("photosToChat", event.target.checked));
 
   const run = (share) =>

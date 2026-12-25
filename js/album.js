@@ -4,10 +4,12 @@ import { config } from "./config.js";
 import { state } from "./state.js";
 import { hasCoords, categoryOf, utc, capitalize, fmtDayLong, fmtDayShort, dayColor, groupBy, formatKm, formatTemp, money } from "./util.js";
 import { describeWeather } from "./weather.js";
-import { allDays, byTime, locatedStops, currentRoutes } from "./trip.js";
-import { photoStamp, groupPhotos } from "./viaje-auto.js";
+import { allDays, byTime, locatedStops, currentRoutes, infoOfDay, tripDays } from "./trip.js";
+import { keyPoint, keyPoints, stays, together } from "./hitos.js";
+import { photoStamp, groupPhotos, localStamp } from "./viaje-auto.js";
 import { balances, settlements, totalCents, fromCents, shares, people, isValid } from "./ledger.js";
 import { categorySummary } from "./categorias.js";
+import { reactionsOf } from "./reacciones.js";
 import { gameSummaries } from "./juegos/carga.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -40,7 +42,8 @@ const sharedOn = (day) => state.expenses.filter((e) => e.day === day && isValid(
 export function buildAlbum() {
   const days = allDays();
   const dayIndex = new Map(days.map((d, i) => [d, i]));
-  const stops = locatedStops(days);
+  const plans = state.activities.filter((a) => !keyPoint(a)), points = keyPoints(state.activities); // los puntos clave no cuentan como planes
+  const stops = locatedStops(days).filter((s) => !keyPoint(s));
   const stopById = new Map(stops.map((s) => [s.id, s]));
   const commentsByActivity = groupBy(
     [...state.comments].sort((a, b) => a.created_at.localeCompare(b.created_at)),
@@ -52,7 +55,7 @@ export function buildAlbum() {
   const byActivity = new Map(), byDay = new Map(), near = new Map(), orphans = [];
   for (const group of groupPhotos(photos, state.activities)) {
     for (const photo of group.photos) {
-      if (group.stop) {
+      if (group.stop && !keyPoint(group.stop)) {
         push(byActivity, group.stop.id, photo);
         near.set(photo.id, group.stop);
       } else if (group.day) push(byDay, group.day, photo);
@@ -63,12 +66,14 @@ export function buildAlbum() {
   // 2. Capítulos: un día entra si tiene actividades o fotos.
   const routes = currentRoutes();
   const routeByDay = new Map(routes.map((r) => [r.day, r]));
-  const chapters = [];
+  const chapters = [], today = localStamp(Date.now()).slice(0, 10);
   for (const day of [...new Set([...days, ...byDay.keys()])].sort()) {
     const i = dayIndex.get(day);
-    const activities = state.activities.filter((a) => a.day === day).sort(byTime);
-    const loosePhotos = byDay.get(day) ?? [];
-    if (!activities.length && !loosePhotos.length) continue;
+    const activities = plans.filter((a) => a.day === day).sort(byTime);
+    const milestones = points.filter((p) => p.day === day), info = infoOfDay(day);
+    const loosePhotos = byDay.get(day) ?? [], cost = state.activities.reduce((sum, a) => sum + (a.day === day ? a.cost || 0 : 0), 0);
+    // Un punto clave que todavía no pasó va en la cronología, no abre capítulo.
+    if (!activities.length && !loosePhotos.length && !(milestones.length && day <= today)) continue;
     const route = routeByDay.get(day) ?? null;
     const dayActivities = activities.map((a) => ({
       ...a,
@@ -84,7 +89,11 @@ export function buildAlbum() {
     const weather = state.weather.get(day) ?? null;
     chapters.push({
       day,
-      number: i == null ? null : i + 1,
+      number: info.number ?? (config.trip.start || i == null ? null : i + 1),
+      phase: info.phase,
+      phaseName: info.phase === "viaje" ? "" : info.name,
+      phaseText: info.phase === "viaje" ? "" : info.text,
+      milestones,
       color: i == null ? '#0f766e' : dayColor(i),
       title: capitalize(fmtDayLong.format(utc(day))),
       shortTitle: capitalize(fmtDayShort.format(utc(day))),
@@ -93,11 +102,11 @@ export function buildAlbum() {
       weather,
       center: stops.find((s) => s.day === day) ?? null,
       spentShared: sharedOn(day), // gastos y compras repartidos de ese día
-      summary: summarizeDay({ activities: dayActivities, loosePhotos, route, city, weather, cost: activities.reduce((sum, a) => sum + (a.cost || 0), 0) }),
+      summary: summarizeDay({ activities: dayActivities, loosePhotos, route, city, weather, cost }),
       loosePhotos,
       route,
       km: route?.km ?? 0,
-      cost: activities.reduce((sum, a) => sum + (a.cost || 0), 0),
+      cost,
       stops: stops.filter((s) => s.day === day),
     });
   }
@@ -134,7 +143,8 @@ export function buildAlbum() {
   const stats = {
     days: chapters.length,
     places: stops.length,
-    activities: state.activities.length,
+    tripDays: tripDays().length,
+    activities: plans.length,
     km,
     kmByRoad: routes.length > 0 && routes.every((r) => r.road),
     photos: photos.length,
@@ -189,7 +199,7 @@ export function buildAlbum() {
     return m;
   };
   const photosBy = countBy(photos);
-  const placesBy = countBy(state.activities);
+  const placesBy = countBy(plans);
   const commentsBy = countBy(state.comments);
   const audiosBy = countBy(state.audios);
   const purchasesBy = countBy(state.expenses.filter((e) => e.kind === "compra"), (e) => e.paid_by);
@@ -216,6 +226,7 @@ export function buildAlbum() {
     day: c.day,
     label: c.shortTitle,
     number: c.number,
+    phase: c.phase,
     color: c.color,
     city: c.city,
     plans: c.activities.length,
@@ -229,13 +240,14 @@ export function buildAlbum() {
     for (const day of [...new Set(state.expenses.filter(isValid).map((e) => e.day))]) {
       if (!day || have.has(day)) continue;
       const i = dayIndex.get(day);
-      perDay.push({ day, label: capitalize(fmtDayShort.format(utc(day))), number: i == null ? null : i + 1, color: i == null ? "#94a3b8" : dayColor(i), city: state.places[day] ?? "", plans: 0, km: 0, photos: 0, spent: sharedOn(day), weather: null });
+      perDay.push({ day, label: capitalize(fmtDayShort.format(utc(day))), number: infoOfDay(day).number, phase: infoOfDay(day).phase, color: i == null ? "#94a3b8" : dayColor(i), city: state.places[day] ?? "", plans: 0, km: 0, photos: 0, spent: sharedOn(day), weather: null });
     }
     perDay.sort((a, b) => a.day.localeCompare(b.day));
   }
 
   return {
     trip: config.trip,
+    timeline: points.length ? { points: points.map((p) => ({ ...p, info: infoOfDay(p.day), label: capitalize(fmtDayShort.format(utc(p.day))) })), stays: stays(points, config.trip), together: together(stays(points, config.trip)), today } : null,
     generatedAt: new Date(),
     chapters,
     perPerson,
@@ -267,6 +279,13 @@ function buildAwards({ photos, chapters, stops, byActivity, highlights, ledger }
   if (photoAuthors.size >= 2) {
     const [name, n] = top(photoAuthors);
     awards.push({ emoji: "📸", title: "Fotógrafo del viaje", winner: name, detail: `${n} de ${photos.length} fotos` });
+  }
+  // Lo más querido: quién junta más reacciones en sus fotos.
+  const love = count(photos, (p) => p.created_by_name, (p) => reactionsOf("photo", p.id).reduce((n, r) => n + r.count, 0));
+  for (const [name, n] of love) if (!n) love.delete(name);
+  if (love.size) {
+    const [name, n] = top(love);
+    awards.push({ emoji: "💖", title: "El más reaccionado", winner: name, detail: `${n} ${n === 1 ? "reacción" : "reacciones"} en sus fotos` });
   }
   const commenters = count(state.comments, (c) => c.created_by_name);
   if (commenters.size >= 2) {

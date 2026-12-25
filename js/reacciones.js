@@ -113,6 +113,7 @@ async function load() {
 
 // Para animar en el chat las reacciones según llegan.
 const watchers = new Set();
+export const reactionsReady = () => R.loaded && !R.missing;
 export const onReaction = (fn) => watchers.add(fn);
 
 function subscribe() {

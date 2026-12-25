@@ -1,13 +1,14 @@
 // Funciones que devuelven HTML (ya escapado) para cada vista. No tocan el mapa ni los diálogos.
 import { photoAttrs } from "./fotos-cache.js";
 import { config } from "./config.js";
+import { keyPoint } from "./hitos.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
 import {
   $, esc, hasCoords, categoryOf, utc, capitalize, todayIso, fmtDayLong, fmtDayShort, fmtDate, money, formatKm, formatTemp,
   stars, dayColor, groupBy, CATEGORIES,
 } from "./util.js";
-import { allDays, byTime, locatedStops, stopsOfDay, totalCost, photosNewestFirst, tripPhotos, currentRoutes, friendsNow } from "./trip.js";
+import { allDays, byTime, locatedStops, stopsOfDay, totalCost, photosNewestFirst, tripPhotos, currentRoutes, friendsNow, infoOfDay, tripDays } from "./trip.js";
 import { directionsUrl, distanceKm } from "./geo.js";
 import { getName } from "./store.js";
 import { socialAvailable } from "./chat-social.js";
@@ -196,7 +197,7 @@ export function renderToday() {
     : `<div class="today-next"><p class="today-label">Planes de hoy</p><h3>${acts.length ? "Ya no quedan más planes por hoy" : "Hoy no hay planes apuntados"}</h3></div>`;
   return `<section class="today is-during">${weatherFx(w)}
     <div class="today-top">
-      <div><p class="eyebrow">Hoy · día ${days.indexOf(today) + 1} de ${days.length}</p><h2>${esc(capitalize(fmtDayLong.format(utc(today))))}</h2>${city ? `<p class="today-sub">${icon("pin", 14)} ${esc(city)}</p>` : ""}</div>
+      <div><p class="eyebrow">Hoy · ${infoOfDay(today).text || `día ${days.indexOf(today) + 1} de ${days.length}`}</p><h2>${esc(capitalize(fmtDayLong.format(utc(today))))}</h2>${city ? `<p class="today-sub">${icon("pin", 14)} ${esc(city)}</p>` : ""}</div>
       ${weatherChip(today, { withRain: true })}
     </div>
     ${w?.sunrise ? `<p class="today-sun">🌅 ${esc(w.sunrise)} · 🌇 ${esc(w.sunset)}</p>` : ""}
@@ -211,7 +212,7 @@ export function renderToday() {
 const searchText = (a) => [a.title, a.place, a.notes, a.created_by_name, categoryOf(a.category).label].filter(Boolean).join(" ").toLowerCase();
 
 function card(a, comments, index) {
-  const cat = categoryOf(a.category);
+  const key = keyPoint(a), cat = categoryOf(a.category);
   const located = hasCoords(a);
   const chips = [];
   if (a.place && located) chips.push(`<button class="chip is-link" data-action="show-on-map" data-id="${esc(a.id)}">${icon("pin", 14)} ${esc(a.place)}</button>`);
@@ -238,14 +239,14 @@ function card(a, comments, index) {
       : "";
   const thread = commentsOf("activity", a.id);
 
-  return `<article class="card" style="--i:${index}" data-cat="${esc(a.category)}" data-search="${esc(searchText(a))}">
+  return `<article class="card ${key ? "is-key" : ""}" style="--i:${index}" data-cat="${esc(a.category)}" data-search="${esc(searchText(a))}">
     <div class="card-rail">
       <span class="card-time">${esc(a.start_time ? a.start_time.slice(0, 5) : "—")}</span>
-      <span class="card-emoji" title="${esc(cat.label)}">${cat.emoji}</span>
+      <span class="card-emoji" title="${esc(key ? "Punto clave" : cat.label)}">${key ? key.emoji : cat.emoji}</span>
     </div>
     <div class="card-body">
       <div class="card-top">
-        <h3>${esc(a.title)}</h3>
+        <h3>${esc(key ? key.title : a.title)}</h3>
         <div class="card-actions">${menu(
           (socialAvailable() ? menuItem("users", "Invitar por chat", `data-action="invite-plan" data-id="${esc(a.id)}"`) : "")
           + menuItem("edit", "Editar", `data-action="edit" data-id="${esc(a.id)}"`)
@@ -275,9 +276,10 @@ function renderDays() {
   const km = routes.reduce((sum, r) => sum + r.km, 0);
   const roadRoutes = routes.some((r) => r.road);
   const spentText = state.expenses.length ? money.format(fromCents(totalCents())) : totalCost() ? money.format(totalCost()) : "";
+  const plans = state.activities.filter((a) => !keyPoint(a)).length;
   const summaryBits = [
-    `${allDays().length} ${allDays().length === 1 ? "día" : "días"}`,
-    `${state.activities.length} ${state.activities.length === 1 ? "plan" : "planes"}`,
+    `${tripDays().length} ${tripDays().length === 1 ? "día" : "días"}`,
+    `${plans} ${plans === 1 ? "plan" : "planes"}`,
     spentText && `<button type="button" class="link-btn" data-action="go-expenses">${esc(spentText)}</button>`,
     km ? `<button type="button" class="link-btn" data-action="go-map">${esc(formatKm(km))}${roadRoutes ? "" : " en línea recta"}</button>` : "",
   ].filter(Boolean);
@@ -300,9 +302,11 @@ function renderDays() {
   </div>
   <p class="empty filter-empty" hidden>Ningún plan coincide con la búsqueda.</p>`;
 
+  const today = todayIso();
   const sections = days.map((day, i) => {
     const items = activitiesByDay.get(day) ?? [];
-    const sub = [state.places[day], items.length ? `${items.length} ${items.length === 1 ? "plan" : "planes"}` : "Sin planes"].filter(Boolean).join(" · ");
+    const info = infoOfDay(day);
+    const sub = [info.phase === "viaje" ? info.name : `${info.name}, ${info.text}`, state.places[day], items.length ? `${items.length} ${items.length === 1 ? "plan" : "planes"}` : "Sin planes"].filter(Boolean).join(" · ");
     return `<section class="day" style="--c:${dayColor(i)}">
       <header class="day-head">
         <span class="day-dot"></span>
@@ -316,7 +320,19 @@ function renderDays() {
       ${items.length ? items.map((a) => card(a, commentsByActivity.get(a.id) ?? [], index++)).join("") : `<p class="empty">Sin planes todavía.</p>`}
     </section>`;
   });
-  return `<div class="plan-grid"><aside class="plan-aside">${colaBand()}${renderToday()}<div class="plan-extra">${stats}${iaAssistantRow()}${renderIdeas()}</div></aside><div class="plan-main">${filters}${sections.join("")}</div></div>`;
+  // Tres o más días seguidos sin planes van plegados en una sola línea (menos hoy).
+  const rows = [];
+  for (let i = 0; i < days.length; ) {
+    let j = i;
+    while (j < days.length && !activitiesByDay.has(days[j]) && days[j] !== today) j++;
+    if (j - i >= 3) {
+      const id = `libres-${days[i]}`, label = (d) => fmtDayShort.format(utc(d));
+      rows.push(`<details class="free-days" data-id="${id}" ${state.open.has(id) ? "open" : ""}><summary>${esc(capitalize(label(days[i])))} a ${esc(label(days[j - 1]))}: ${j - i} días sin planes</summary>${sections.slice(i, j).join("")}</details>`);
+      i = j;
+    } else rows.push(sections[i++]);
+  }
+  const keys = `<div class="key-add"><button class="btn small" data-action="add" data-category="transporte" data-title="🛬 Llega ">🛬 Llega alguien</button><button class="btn small" data-action="add" data-category="transporte" data-title="🛫 Se va ">🛫 Se va alguien</button></div>`;
+  return `<div class="plan-grid"><aside class="plan-aside">${colaBand()}${renderToday()}<div class="plan-extra">${stats}${keys}${iaAssistantRow()}${renderIdeas()}</div></aside><div class="plan-main">${filters}${rows.join("")}</div></div>`;
 }
 
 // ---------- fotos ----------

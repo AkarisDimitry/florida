@@ -13,6 +13,7 @@ const DEFAULTS = {
   expenseLocation: "on", // on | off: poner mi ubicación a los gastos nuevos, para verlos en el mapa
   accent: "ocean", // ocean | sunset | forest | grape | rose
   photosToChat: true, // publicar también en el chat las fotos que subo
+  celebrations: true, // medallas y animaciones por la primera foto del día, la foto 100…
   offlinePhotos: "all", // all | thumbs | off: qué fotos guardar en el móvil para verlas sin internet
   pdfMaps: true,
   pdfComments: true,

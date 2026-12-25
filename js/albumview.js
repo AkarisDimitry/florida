@@ -46,7 +46,7 @@ function hero(album) {
     ? `<div class="album-collage n${Math.min(cover.length, 5)}">${cover.map((p, i) => `<img ${photoAttrs(p, i === 0 ? "full" : "thumb")} alt="" decoding="async">`).join("")}</div>`
     : "";
   const chips = [
-    plural(stats.days, "día", "días"),
+    plural(stats.tripDays || stats.days, "día", "días"),
     stats.places ? plural(stats.places, "lugar", "lugares") : "",
     stats.km ? formatKm(stats.km) : "",
     stats.photos ? plural(stats.photos, "foto", "fotos") : "",
@@ -85,6 +85,13 @@ function statsBlock(album) {
     stats.comments ? `<li>${plural(stats.comments, "comentario", "comentarios")} en las actividades</li>` : "",
   ].filter(Boolean);
   return `<section class="album-sec"><h3>El viaje en cifras</h3><div class="stats">${tiles.join("")}</div>${facts.length ? `<ul class="album-facts">${facts.join("")}</ul>` : ""}</section>`;
+}
+
+function timelineBlock({ timeline: t }) {
+  if (!t) return "";
+  return `<section class="album-sec"><h3>La cronología</h3><ol class="key-list">${t.points
+    .map((p) => `<li class="${p.day > t.today ? "is-next" : ""}"><span class="key-ico" aria-hidden="true">${p.emoji}</span><div><small>${esc(p.label)} · ${esc(p.info.phase === "viaje" ? p.info.name : `${p.info.name}, ${p.info.text}`)}</small><strong>${esc(p.title)}</strong>${p.route ? `<span>${esc(p.route)}</span>` : ""}</div></li>`)
+    .join("")}</ol>${t.together ? `<p class="hint">Todos juntos: ${plural(t.together.days, "día", "días")}.</p>` : ""}</section>`;
 }
 
 function awardsBlock(album) {
@@ -201,12 +208,13 @@ function chapter(c) {
   const facts = [plural(c.activities.length, "actividad", "actividades"), c.km ? `${formatKm(c.km)}${c.route?.road ? "" : " en línea recta"}` : "", c.cost ? money.format(c.cost) : ""].filter(Boolean);
   return `<section class="chapter" style="--c:${c.color}">
     <header class="chapter-head">
-      <span class="chapter-num">${c.number ? `Día ${c.number}` : "Fotos"}</span>
+      <span class="chapter-num">${c.number ? `Día ${c.number}` : c.phaseName ? `${c.phaseName} · ${c.phaseText}` : "Fotos"}</span>
       <h3>${esc(c.title)}</h3>
       ${c.city ? `<p class="chapter-place">${icon("pin", 13)} ${esc(c.city)}</p>` : ""}
       <p>${esc(facts.join(" · "))}</p>
       ${weatherChip(c.day, { withRain: true })}
     </header>
+    ${c.milestones.map((p) => `<p class="key-point"><span aria-hidden="true">${p.emoji}</span> <strong>${esc(p.title)}</strong>${p.route ? ` <small>${esc(p.route)}</small>` : ""}</p>`).join("")}
     ${c.summary ? `<p class="day-summary">${esc(c.summary)}</p>` : ""}
     <div class="ia-day-line" data-ia-only>${iaDayTextButton(c.day)}</div>
     ${c.stops.length ? mapPlaceholder(`day:${c.day}`, `Mapa de ${c.title}: ver el día en el mapa`, `data-action="day-on-map" data-day="${esc(c.day)}"`) : ""}
@@ -263,6 +271,7 @@ export function renderAlbum() {
   return `<div class="album">
     ${hero(album)}
     <div id="memory-archive">${memoryArchive()}</div>
+    ${timelineBlock(album)}
     ${statsBlock(album)}
     ${awardsBlock(album)}
     ${perPersonBlock(album)}

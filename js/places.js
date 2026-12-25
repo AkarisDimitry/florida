@@ -12,11 +12,15 @@ const save = (key, value) => {
   return value;
 };
 
-export async function cityName(lat, lng) {
+const asking = new Map(); // zona -> consulta en curso o recién fallida: un viaje largo pregunta por la misma zona todos los días
+export function cityName(lat, lng) {
   const key = `c:${cell(lat, lng)}`;
-  if (key in cache) return cache[key];
-  const name = await reverseCity(lat, lng);
-  return name ? save(key, name) : null; // si falla no se guarda: se reintenta otro día
+  if (key in cache) return Promise.resolve(cache[key]);
+  const last = asking.get(key);
+  if (last && Date.now() - last.t < 300_000) return last.name;
+  const name = reverseCity(lat, lng).then((n) => (n ? save(key, n) : null)); // si falla no se guarda: se reintenta más tarde
+  asking.set(key, { t: Date.now(), name });
+  return name;
 }
 
 // Hasta `limit` artículos de Wikipedia (en español) cerca de unas coordenadas.

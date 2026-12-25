@@ -8,6 +8,9 @@ import { effectsAllowed } from "./chat-effects.js";
 export const SCREEN_FX = [
   ["fuegos", "Fuegos artificiales", "🎆"], ["confeti", "Confeti", "🎉"], ["corazones", "Corazones", "💖"], ["globos", "Globos", "🎈"],
   ["nieve", "Nieve", "❄️"], ["disco", "Discoteca", "🪩"], ["avion", "¡Despegamos!", "✈️"], ["playa", "A la playa", "🏖️"],
+  ["estrellas", "Estrellas fugaces", "🌠"], ["burbujas", "Burbujas", "🫧"], ["flamencos", "Desfile de flamencos", "🦩"], ["delfines", "Delfines", "🐬"],
+  ["arcoiris", "Arcoíris", "🌈"], ["cohete", "Cohete", "🚀"], ["navidad", "Navidad", "🎄"], ["brindis", "3, 2, 1… ¡brindis!", "🥂"],
+  ["cocodrilo", "¡Cocodrilo!", "🐊"], ["ola", "La ola", "🙌"],
 ];
 export const THROWS = [
   ["beso", "Beso", "💋"], ["abrazo", "Abrazo", "🤗"], ["agua", "Globo de agua", "💦"],
@@ -26,6 +29,8 @@ export const throwBody = (id, who) => {
   const t = THROWS.find((f) => f[0] === id);
   return `${t[2]} ${t[1]} para ${who}`;
 };
+export const fiveAskBody = () => "🖐️ ¿Quién choca esos cinco?";
+export const fiveBody = (one, two) => `🙌 ¡Choca esos cinco! ${one} y ${two}`;
 export const buzzBody = () => "📳 ¡Zumbido!";
 export const dieBody = (random = Math.random()) => `🎲 Dado: ${1 + Math.floor(random * 6)}`;
 export const coinBody = (random = Math.random()) => `🪙 Moneda: ${random < 0.5 ? "cara" : "cruz"}`;
@@ -43,6 +48,8 @@ export function interaction(body) {
   const t = THROWS.find((f) => first.startsWith(`${f[2]} ${f[1]} para `));
   if (t) return { type: "throw", id: t[0], name: t[1], emoji: t[2], to: first.slice(`${t[2]} ${t[1]} para `.length), note };
   if (first === buzzBody()) return { type: "buzz", emoji: "📳", note };
+  if (first === fiveAskBody()) return { type: "five-ask", emoji: "🖐️", note };
+  if ((m = /^🙌 ¡Choca esos cinco! (.+ y .+)$/u.exec(first))) return { type: "five", emoji: "🙌", names: m[1], note };
   if ((m = /^🎲 Dado: ([1-6])$/u.exec(first))) return { type: "die", value: Number(m[1]), note };
   if ((m = /^🪙 Moneda: (cara|cruz)$/u.exec(first))) return { type: "coin", value: m[1], note };
   if ((m = /^🎡 Ruleta: (.+?) \(entre (.+)\)$/u.exec(first))) return { type: "roulette", winner: m[1], names: m[2], note };
@@ -53,12 +60,12 @@ export function interaction(body) {
 }
 
 // Las que se ven solas en pantalla al llegar.
-export const plays = (item) => Boolean(item) && ["effect", "throw", "buzz"].includes(item.type);
+export const plays = (item) => Boolean(item) && ["effect", "throw", "buzz", "five"].includes(item.type);
 
 const sameName = (a, b) => Boolean(a && b) && a.trim().toLowerCase() === b.trim().toLowerCase();
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
-export function cardHtml(item, m, myName) {
+export function cardHtml(item, m, myName, mine = false) {
   const id = esc(m.id);
   const replay = `<button type="button" class="fiesta-again" data-chat="fx-replay" data-id="${id}">${icon("play", 13)} Ver otra vez</button>`;
   const card = (kind, content) => `<div class="fiesta-card ${kind}">${content}</div>`;
@@ -69,6 +76,11 @@ export function cardHtml(item, m, myName) {
       return card("is-throw", `<span class="fiesta-big" aria-hidden="true">${item.emoji}</span><strong>${esc(item.name)} para ${sameName(item.to, myName) ? "ti" : esc(item.to)}</strong>${replay}`);
     case "buzz":
       return card("is-buzz", `<span class="fiesta-big" aria-hidden="true">📳</span><strong>¡Zumbido!</strong>${replay}`);
+    case "five":
+      return card("is-five", `<span class="fiesta-big" aria-hidden="true">🙌</span><strong>¡${esc(item.names)} chocaron los cinco!</strong>${replay}`);
+    case "five-ask":
+      return card("is-five-ask", `<span class="fiesta-big" aria-hidden="true">🖐️</span><strong>${mine ? "Tienes la mano arriba" : `${esc(m.name || "Alguien")} tiene la mano arriba`}</strong>
+        <small>Agiten el móvil los dos a la vez</small>${mine ? "" : `<button type="button" class="btn small primary" data-chat="fx-five-join" data-id="${id}">¡Chocar!</button>`}`);
     case "die":
       return card("is-die", `<span class="fiesta-huge" aria-hidden="true">${DIE[item.value - 1]}</span><strong>Ha salido un ${item.value}</strong>`);
     case "coin":
@@ -110,7 +122,7 @@ export function tickCountdowns(root) {
 
 // ---------- animaciones ----------
 
-const rand = (a, b) => a + Math.random() * (b - a);
+export const rand = (a, b) => a + Math.random() * (b - a);
 let layer = null;
 let clear = null;
 
@@ -120,29 +132,30 @@ export function stopScreen() {
   layer = null;
 }
 
-function stage() {
+// Capa a pantalla completa para una animación; se quita sola.
+export function stage(life = 3400) {
   stopScreen();
   layer = document.createElement("div");
   layer.className = "fiesta-fx";
   layer.setAttribute("aria-hidden", "true");
   document.body.append(layer);
-  clear = setTimeout(stopScreen, 3400);
+  clear = setTimeout(stopScreen, life);
   return layer;
 }
 
 // El navegador solo anima transform y opacity: sin bucle propio y sin gasto cuando termina.
-function piece(host, content, x, y, size, frames, duration, delay = 0, cls = "") {
+export function piece(host, content, x, y, size, frames, duration, delay = 0, cls = "", easing = "cubic-bezier(.3,.6,.4,1)") {
   const node = document.createElement("i");
   node.textContent = content;
   if (cls) node.className = cls;
   node.style.cssText = `left:${x}px;top:${y}px;font-size:${size}px`;
   host.append(node);
-  node.animate(frames, { duration, delay, fill: "both", easing: "cubic-bezier(.3,.6,.4,1)" });
+  node.animate(frames, { duration, delay, fill: "both", easing });
   return node;
 }
-const at = (x, y, turn = 0, scale = 1) => `translate3d(${x}px,${y}px,0) rotate(${turn}deg) scale(${scale})`;
+export const at = (x, y, turn = 0, scale = 1) => `translate3d(${x}px,${y}px,0) rotate(${turn}deg) scale(${scale})`;
 
-function rain(host, emojis, count, size = [20, 38]) {
+export function rain(host, emojis, count, size = [20, 38]) {
   const w = innerWidth, h = innerHeight;
   for (let i = 0; i < count; i++) {
     const drift = rand(-60, 60);
@@ -152,7 +165,7 @@ function rain(host, emojis, count, size = [20, 38]) {
   }
 }
 
-function rise(host, emojis, count, size = [26, 48]) {
+export function rise(host, emojis, count, size = [26, 48]) {
   const w = innerWidth, h = innerHeight;
   for (let i = 0; i < count; i++) {
     const drift = rand(-50, 50);
@@ -162,7 +175,7 @@ function rise(host, emojis, count, size = [26, 48]) {
   }
 }
 
-function burst(host, emojis, x, y, count, reach, size = [16, 30], delay = 0) {
+export function burst(host, emojis, x, y, count, reach, size = [16, 30], delay = 0) {
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + rand(-0.2, 0.2), d = reach * rand(0.55, 1);
     piece(host, emojis[i % emojis.length], x, y, rand(...size),
@@ -192,7 +205,87 @@ export function playEffect(id) {
   } else if (id === "playa") {
     piece(host, "☀️", w - 110, 70, 80, [{ transform: at(0, 40, 0, 0.3), opacity: 0 }, { transform: at(0, 0, 120), opacity: 1, offset: 0.4 }, { transform: at(0, 0, 240), opacity: 0 }], 3000);
     rise(host, ["🌊", "🐚", "🦩", "🌴", "🍹", "🏖️"], 26);
+  } else MORE_FX[id]?.(host, w, h);
+}
+
+const steps = (n, frame) => Array.from({ length: n + 1 }, (_, i) => frame(i / n, i));
+const MORE_FX = {
+  estrellas(host, w, h) {
+    host.classList.add("is-night");
+    for (let i = 0; i < 26; i++) piece(host, "✦", rand(0, w), rand(0, h * 0.8), rand(8, 18), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }, { opacity: 0 }], 3000, rand(0, 300), "fiesta-star");
+    for (let i = 0; i < 11; i++) {
+      const node = piece(host, "", rand(w * 0.2, w * 1.2), rand(-60, h * 0.35), 0, [{ transform: `${at(0, 0, -35)} scaleX(.2)`, opacity: 0 }, { transform: at(-w * 0.3, w * 0.21, -35), opacity: 1, offset: 0.3 }, { transform: at(-w * 0.95, w * 0.665, -35), opacity: 0 }], rand(800, 1300), i * 210, "fiesta-comet");
+      node.style.width = `${rand(90, 170)}px`;
+    }
+  },
+  burbujas(host, w, h) {
+    for (let i = 0; i < 38; i++) {
+      const size = rand(18, 86), sway = rand(20, 70);
+      const node = piece(host, "", rand(-10, w - 20), h + 10, 0, steps(6, (u, k) => ({ transform: at(k % 2 ? sway : -sway, -u * (h + 140), 0, 0.6 + u * 0.5), opacity: k === 0 ? 0 : k === 6 ? 0 : 1 })), rand(2100, 3200), rand(0, 500), "fiesta-bubble");
+      node.style.width = node.style.height = `${size}px`;
+    }
+  },
+  flamencos(host, w, h) {
+    for (let i = 0; i < 8; i++) piece(host, "🦩", w, h - rand(100, 150), i === 3 ? 96 : 70, steps(12, (u, k) => ({ transform: at(-u * (w + 160), k % 2 ? -34 : 0, k % 2 ? -9 : 7), opacity: 1 })), 2500, i * 95);
+    rain(host, ["🌸", "🌺", "💗"], 24, [14, 26]);
+  },
+  delfines(host, w, h) {
+    for (let i = 0; i < 12; i++) piece(host, "🌊", (w / 10) * i - 20, h - 62, 64, steps(8, (u, k) => ({ transform: at(k % 2 ? 14 : -14, k % 2 ? -8 : 8), opacity: k === 0 || k === 8 ? 0 : 1 })), 3300);
+    for (let i = 0; i < 4; i++) {
+      const from = w * (0.95 - i * 0.12), reach = w * 0.55, high = h * rand(0.35, 0.6);
+      piece(host, "🐬", from, h - 40, 74 - i * 8, steps(10, (u) => ({ transform: at(-reach * u, -Math.sin(Math.PI * u) * high, 55 - 110 * u), opacity: u === 0 || u === 1 ? 0 : 1 })), 1500, i * 480);
+      burst(host, ["💧", "💦"], from - reach, h - 50, 9, 120, [14, 26], i * 480 + 1350);
+    }
+  },
+  arcoiris(host, w, h) {
+    const size = Math.min(w * 1.15, h), node = piece(host, "", w / 2 - size / 2, h * 0.5 - size * 0.32, 0, [{ transform: at(0, 0, -180), opacity: 0 }, { transform: at(0, 0, -90), opacity: 1, offset: 0.2 }, { transform: at(0, 0, 0), opacity: 1, offset: 0.45 }, { transform: at(0, 0, 0), opacity: 1, offset: 0.85 }, { transform: at(0, 0, 0), opacity: 0 }], 3300, 0, "fiesta-rainbow");
+    node.style.width = node.style.height = `${size}px`;
+    for (const x of [0.06, 0.74]) piece(host, "☁️", w * x, h * 0.52, 86, [{ transform: at(0, 30, 0, 0), opacity: 0 }, { transform: at(0, 0), opacity: 1, offset: 0.3 }, { transform: at(0, 0, 0, 1.06), opacity: 1, offset: 0.85 }, { transform: at(0, -10), opacity: 0 }], 3300);
+    rain(host, ["💛", "💚", "💙", "💜", "🧡"], 26, [14, 24]);
+  },
+  cohete(host, w, h) {
+    piece(host, "🚀", w / 2 - 50, h - 130, 100, [{ transform: at(0, 0, -45), opacity: 1 }, ...steps(5, (u, k) => ({ transform: at(k % 2 ? 5 : -5, 0, -45), opacity: 1, offset: 0.02 + u * 0.3 })), { transform: at(0, -h - 160, -45, 0.8), opacity: 1 }], 2800, 0, "", "ease-in");
+    for (let i = 0; i < 26; i++) piece(host, i % 3 ? "💨" : "🔥", w / 2 - 20, h - 50, rand(26, 52), [{ transform: at(0, 0, 0, 0.2), opacity: 0 }, { transform: at(rand(-60, 60), 10, 0, 1), opacity: 1, offset: 0.3 }, { transform: at(rand(-w * 0.5, w * 0.5), rand(-30, 40), rand(-90, 90), 1.7), opacity: 0 }], 1300, i * 50);
+    burst(host, ["🌟", "✨", "🪐", "⭐"], w / 2, h * 0.22, 26, w * 0.55, [18, 34], 2300);
+  },
+  navidad(host, w, h) {
+    piece(host, "🛷", w, h * 0.3, 74, steps(8, (u, k) => ({ transform: at(-u * (w + 320), k % 2 ? -16 : 10, k % 2 ? 5 : -4), opacity: 1 })), 3000, 230, "", "linear");
+    piece(host, "🎅", w + 14, h * 0.3 - 40, 48, steps(8, (u, k) => ({ transform: at(-u * (w + 320), k % 2 ? -16 : 10), opacity: 1 })), 3000, 230, "", "linear");
+    for (let i = 0; i < 3; i++) piece(host, "🦌", w, h * 0.3 + 8, 52, steps(8, (u, k) => ({ transform: at(-u * (w + 320), k % 2 ? 12 : -14), opacity: 1 })), 3000, 130 - i * 65, "", "linear");
+    for (let i = 0; i < 9; i++) piece(host, ["🎁", "🎄", "🔔"][i % 3], w * (0.88 - i * 0.1), h * 0.34, 34, [{ transform: at(0, 0, 0, 0.3), opacity: 0 }, { transform: at(0, 30, 40), opacity: 1, offset: 0.15 }, { transform: at(rand(-30, 30), h * 0.6, 260), opacity: 1, offset: 0.85 }, { transform: at(0, h * 0.62), opacity: 0 }], 1700, 520 + i * 200);
+    rain(host, ["❄️", "❅", "❆"], 34, [10, 22]);
+  },
+  brindis(host, w, h) {
+    ["3", "2", "1"].forEach((n, i) => piece(host, n, w / 2 - 50, h * 0.32, 170, [{ transform: at(0, 0, -20, 2.4), opacity: 0 }, { transform: at(0, 0, 0, 1), opacity: 1, offset: 0.35 }, { transform: at(0, 0, 6, 0.5), opacity: 0 }], 520, i * 480, "fiesta-number"));
+    piece(host, "🥂", w / 2 - 90, h * 0.3, 180, [{ transform: at(0, 220, -30, 0.3), opacity: 0 }, { transform: at(0, 0, 14, 1.2), opacity: 1, offset: 0.3 }, { transform: at(0, 0, -8, 1), opacity: 1, offset: 0.45 }, { transform: at(0, 0, 6, 1.05), opacity: 1, offset: 0.75 }, { transform: at(0, 40, 0, 0.8), opacity: 0 }], 1950, 1440);
+    burst(host, ["🍾", "✨", "🎉", "🫧"], w / 2, h * 0.42, 34, w * 0.65, [18, 36], 2060);
+    for (const x of [0.2, 0.8]) burst(host, ["🎆", "✨", "💫"], w * x, h * 0.22, 14, w * 0.3, [16, 28], 2300);
+  },
+  cocodrilo(host, w, h) {
+    const size = Math.min(260, w * 0.62);
+    for (let i = 0; i < 9; i++) piece(host, ["🐟", "🐠", "🦆"][i % 3], w * 0.75, h * 0.5 + rand(-70, 60), 32, steps(8, (u, k) => ({ transform: at(-u * w * 1.1, k % 2 ? -14 : 14), opacity: 1 })), 1500, i * 70);
+    piece(host, "🐊", w, h * 0.46 - size * 0.3, size, [{ transform: at(0, 0), opacity: 1 }, { transform: at(-w * 0.45, 0, -4), opacity: 1, offset: 0.3 }, { transform: at(-w * 0.62, 0, 16, 1.25), opacity: 1, offset: 0.4 }, { transform: at(-w * 0.62, 0, -8, 1.1), opacity: 1, offset: 0.47 }, { transform: at(-w * 0.7, 0, 16, 1.25), opacity: 1, offset: 0.55 }, { transform: at(-w * 0.72, 0, -4, 1.1), opacity: 1, offset: 0.62 }, { transform: at(-w - size * 1.3, 0), opacity: 1 }], 3000, 350);
+    burst(host, ["💥", "🦴", "💦"], w * 0.4, h * 0.5, 18, w * 0.42, [20, 38], 1650);
+  },
+  ola(host, w, h) {
+    const cols = Math.max(7, Math.round(w / 52));
+    for (let row = 0; row < 3; row++) for (let i = 0; i < cols; i++) piece(host, ["🙌", "🙌🏽", "🙌🏿", "🙌🏻"][(i + row) % 4], (w / cols) * i, h - 70 - row * 62, 42, [{ transform: at(0, 160), opacity: 0 }, { transform: at(0, 20), opacity: 1, offset: 0.2 }, { transform: at(0, -90, 0, 1.35), opacity: 1, offset: 0.36 }, { transform: at(0, 20), opacity: 1, offset: 0.52 }, { transform: at(0, -70, 0, 1.25), opacity: 1, offset: 0.68 }, { transform: at(0, 20), opacity: 1, offset: 0.84 }, { transform: at(0, 160), opacity: 0 }], 2500, i * (700 / cols) + row * 60);
+  },
+};
+
+// Dos manos que llegan de los lados, chocan y estallan.
+export function playFive(names = "") {
+  navigator.vibrate?.([0, 420, 120, 60, 40]);
+  if (!effectsAllowed() || document.hidden) return;
+  const host = stage(), w = innerWidth, h = innerHeight, size = Math.min(170, w * 0.4), y = h * 0.4 - size / 2;
+  for (const dir of [-1, 1]) {
+    const hand = (x, turn, scale) => `translate3d(${x}px,0,0) rotate(${turn}deg) scale(${dir * scale},${scale})`;
+    piece(host, "✋", w / 2 - size / 2, y, size, [{ transform: hand(dir * w * 0.8, dir * 50, 0.8), opacity: 0 }, { transform: hand(dir * w * 0.45, dir * 40, 1), opacity: 1, offset: 0.12 }, { transform: hand(dir * size * 0.28, dir * -14, 1.05), opacity: 1, offset: 0.24 }, { transform: hand(dir * size * 0.5, dir * 8, 1), opacity: 1, offset: 0.36 }, { transform: hand(dir * size * 0.42, 0, 1), opacity: 1, offset: 0.82 }, { transform: hand(dir * size, dir * 30, 0.7), opacity: 0 }], 2600);
   }
+  const wave = piece(host, "", w / 2 - 60, y + size / 2 - 60, 0, [{ transform: at(0, 0, 0, 0.1), opacity: 0 }, { transform: at(0, 0, 0, 0.4), opacity: 1, offset: 0.1 }, { transform: at(0, 0, 0, 7), opacity: 0 }], 900, 600, "fiesta-wave");
+  wave.style.width = wave.style.height = "120px";
+  burst(host, ["💥", "⭐", "✨", "👏"], w / 2, y + size / 2, 34, Math.min(w, h) * 0.6, [20, 42], 600);
+  if (names) piece(host, names, 0, y + size * 1.25, Math.min(34, w / 13), [{ transform: at(0, 30, 0, 0.6), opacity: 0 }, { transform: at(0, 0, 0, 1.06), opacity: 1, offset: 0.15 }, { transform: at(0, 0), opacity: 1, offset: 0.85 }, { transform: at(0, -16), opacity: 0 }], 2300, 700, "fiesta-caption");
 }
 
 export function playThrow(id, forMe) {
@@ -237,6 +330,7 @@ export function floatEmoji(emoji, rect) {
 export function playInteraction(item, { myName, shakeTarget } = {}) {
   if (item.type === "effect") playEffect(item.id);
   else if (item.type === "throw") playThrow(item.id, sameName(item.to, myName));
+  else if (item.type === "five") playFive(item.names);
   else if (item.type === "buzz") {
     buzz(shakeTarget);
     if (effectsAllowed()) burst(stage(), ["📳", "⚡"], innerWidth / 2 - 14, innerHeight * 0.4, 14, innerWidth * 0.4);
@@ -251,6 +345,8 @@ export function funPanelHtml(people) {
   return `<div class="fiesta-panel">
     <h3>Efecto para todos</h3>
     <div class="fiesta-grid">${SCREEN_FX.map(([id, name, emoji]) => button("fx-send", id, emoji, name)).join("")}${button("fx-buzz", "", "📳", "Zumbido")}</div>
+    <h3>Entre dos</h3>
+    <button type="button" class="fiesta-five" data-chat="fx-five"><span aria-hidden="true">🖐️</span><strong>¡Choca esos cinco!</strong><small>Levanta la mano y agiten el móvil a la vez</small></button>
     <h3>Lanzar a alguien</h3>
     ${people.length
       ? `<div class="fiesta-people" role="radiogroup" aria-label="A quién">${people.map((name, i) => `<label><input type="radio" name="fiesta-to" value="${esc(name)}" ${i ? "" : "checked"}><span>${esc(name)}</span></label>`).join("")}</div>

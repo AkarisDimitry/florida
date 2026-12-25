@@ -1,51 +1,35 @@
-// Álbum del viaje en PDF (jsPDF, cargado solo al exportar). Texto vectorial (seleccionable), mapas e imágenes
-// incrustados, enlaces a los lugares y metadatos del documento. Todo se monta en el navegador y se descarga directo.
+// Álbum del viaje en PDF (jsPDF, cargado solo al exportar), con aire de libro de recortes. Cada página lleva una lámina pintada en
+// un canvas (fondo temático, fotos con formas, cinta y pegatinas: js/pdf-arte.js) y, encima, el texto vectorial (seleccionable) y los
+// enlaces. Todo se monta en el navegador y se descarga directo.
 import { photoBlob } from "./fotos-cache.js";
 import { state } from "./state.js";
 import { toast, hideToast, slug, download, hasCoords, money, formatKm, formatTemp, utc, sleep, safeFormat, $ } from "./util.js";
 import { settings } from "./settings.js";
 import { loadWeather, describeWeather } from "./weather.js";
 import { cityName, nearbyWiki } from "./places.js";
-import { analyzeDays, groupPhotos, nightlyStory } from "./viaje-auto.js";
+import { analyzeDays, nightlyStory } from "./viaje-auto.js";
 import { loadMemories, memories } from "./memorias.js";
 import { buildAlbum } from "./album.js";
 import { mapImage } from "./mapimage.js";
 import { fetchRoadRoute } from "./geo.js";
 import { routePlan, dayTargets } from "./trip.js";
 import { CATEGORIES } from "./categorias.js";
+import * as arte from "./pdf-arte.js";
+import { timelinePages, calendarPages, boardingPasses } from "./pdf-cronologia.js";
+import { Pages, W, H, M, CW, PT, rgb, latin, when, mapsUrl, love } from "./pdf-paginas.js";
 
 const JSPDF = "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js";
-const W = 210;
-const H = 297;
-const M = 14; // margen
-const CW = W - 2 * M; // ancho útil
 const LIMIT = H - 20; // por debajo no se escribe: ahí va el pie
-const PT = 0.3528; // mm por punto tipográfico
 const C = { ink: "#22334d", muted: "#485c73", line: "#d7dfe6", soft: "#f5f6fa", brand: "#226264", brand2: "#76516c", gold: "#db821a", white: "#ffffff", paper: "#fffaf2" };
 const P = ["#cceee3","#ffdbcc","#e4def9","#cfeaf9","#fbe9b4","#fad8e6"];
 const BARS = ["#ab9ad7","#e8b069","#67bbae","#df8ca0","#82b4db","#90bc81"];
 const CATEGORY_INK = new Map(CATEGORIES.map(({key},i)=>[key,["#e5b877","#e7898a","#a794d6","#77acd3","#59ac99","#8eba70","#df96bb","#a4b3c7"][i]]));
 
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-
-// Las fuentes estándar del PDF solo llevan Latin-1: se cambian o quitan los símbolos que no existen
-// (emojis, ★, ≈…). Los acentos, la ñ, el € y las comillas tipográficas sí se conservan.
-const SWAPS = { "≈": "~", "→": "->", "★": "*", "✓": "ok", "→": "->" };
-export const latin = (text) =>
-  String(text ?? "")
-    .normalize("NFC")
-    .replace(/[≈→★✓]/g, (c) => SWAPS[c])
-    .replace(/[^\n -~ -ÿ–—‘’“”•…€]/gu, "")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
-
-const capDate = new Intl.DateTimeFormat("es", { timeZone:"America/New_York", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const capDateWall = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("es", { timeZone:"UTC", day: "numeric", month: "long", year: "numeric" });
+const monthShort = new Intl.DateTimeFormat("es", { month: "short", timeZone: "UTC" });
+const BOTTOM_MESA = H - 20;
 const capDay = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", timeZone: "UTC" });
-const when = (p) => safeFormat(p.taken_at ? capDateWall : capDate, p.taken_at || p.created_at);
 const coords = (o) => `${o.lat.toFixed(5)}, ${o.lng.toFixed(5)}`;
-const mapsUrl = (o) => `https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}`;
 
 async function loadJsPdf() {
   if (!window.jspdf) {
@@ -62,16 +46,41 @@ async function loadJsPdf() {
 
 // ---------- imágenes ----------
 
-async function loadPhoto(image, maxSide, { bitmap = false, quality = 0.8 } = {}) {
+// Reducida y comprimida: con cientos de fotos no cabrían todas descomprimidas en la memoria de un teléfono.
+async function loadPhoto(image, maxSide, quality, asData = false) {
   const blob = typeof image === "string" ? await (await fetch(image)).blob() : await photoBlob(image);
   const source = await createImageBitmap(blob);
   const ratio = Math.min(1, maxSide / Math.max(source.width, source.height));
   const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(source.width * ratio), height: Math.round(source.height * ratio) });
   canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
   source.close?.();
-  const result = { data: canvas.toDataURL("image/jpeg", quality), w: canvas.width, h: canvas.height };
-  if (bitmap) result.canvas = canvas;
-  return result;
+  const size = { w: canvas.width, h: canvas.height };
+  if (asData) return { ...size, data: canvas.toDataURL("image/jpeg", quality) };
+  return { ...size, blob: await new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error("no se pudo preparar la foto"))), "image/jpeg", quality)) };
+}
+
+// Tipografías propias del álbum (fuentes/album, licencia OFL): a mano, titulares redondeados y texto.
+const FONTS = [["mano", "normal", "mano"], ["titulo", "normal", "titulo"], ["texto", "normal", "texto"], ["texto", "bold", "texto-negrita"]];
+let fontData;
+async function loadFonts() {
+  fontData ||= Promise.all(FONTS.map(async ([family, style, file]) => {
+    const response = await fetch(new URL(`../fuentes/album/${file}.ttf`, import.meta.url));
+    if (!response.ok) throw new Error("No se pudieron cargar las letras del álbum. Revisa la conexión.");
+    const buffer = await response.arrayBuffer();
+    if (family === "titulo") document.fonts.add(await new FontFace("AlbumTitulo", buffer.slice(0)).load());
+    let binary = "";
+    const bytes = new Uint8Array(buffer);
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return { family, style, file: `${file}.ttf`, base64: btoa(binary) };
+  }));
+  fontData.catch(() => (fontData = null)); // sin conexión: se vuelve a intentar la próxima vez
+  return fontData;
+}
+
+async function mapPicture(url) {
+  const image = Object.assign(new Image(), { src: url });
+  await image.decode();
+  return image;
 }
 
 const emojiCache = new Map();
@@ -88,105 +97,62 @@ function emojiPng(emoji) {
   return emojiCache.get(emoji);
 }
 
-// Como "object-fit: cover": rellena el rectángulo recortando lo que sobre.
-function drawCover(g, image, x, y, w, h) {
-  const scale = Math.max(w / image.width, h / image.height);
-  const sw = w / scale;
-  const sh = h / scale;
-  g.drawImage(image, (image.width - sw) / 2, (image.height - sh) / 2, sw, sh, x, y, w, h);
-}
-
-function coverCanvas(images) {
-  const w = 1456, h = 1008, gap = 16;
-  const canvas = Object.assign(document.createElement("canvas"), { width:w, height:h });
-  const g = canvas.getContext("2d");
-  g.fillStyle = C.paper;
-  g.fillRect(0, 0, w, h);
-  function frame(i, x, y, width, height) {
-    g.save();
-    g.beginPath();
-    g.roundRect(x, y, width, height, 44);
-    g.clip();
-    drawCover(g, images[i], x, y, width, height);
-    g.restore();
-  }
-  const n = images.length;
-  if (!n) {
-    // Postal de sol, dunas y mar cuando el viaje aún no tiene fotos.
-    g.beginPath();
-    g.roundRect(0, 0, w, h, 48);
-    g.clip();
-    const sky = g.createLinearGradient(0, 0, 0, 640);
-    sky.addColorStop(0, "#b6dbea");
-    sky.addColorStop(1, "#ffddcb");
-    g.fillStyle = sky;
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "#fff1ad";
-    g.beginPath();
-    g.arc(920, 479, 235, 0, Math.PI * 2);
-    g.fill();
-    for (const [i,color] of ["#91c7cc","#79b8b8","#3d929c","#f9ceaa","#ed9a8a"].entries()) {
-      g.fillStyle = color;
-      const y = 557 + i * 88;
-      g.beginPath();
-      g.moveTo(0, y);
-      g.bezierCurveTo(488, y - 32 * i, 880, y + 49 * i, w, y - 20 * i);
-      g.lineTo(w, h);
-      g.lineTo(0, h);
-      g.fill();
-    }
-    g.strokeStyle = "#345469";
-    g.lineWidth = 10;
-    g.lineCap = "round";
-    for (const [x,y,r] of [[265,252,66],[410,348,44],[483,218,30]]) {
-      g.beginPath();
-      g.moveTo(x-r,y-r*.5);
-      g.quadraticCurveTo(x-r*.2,y-r*.5,x,y);
-      g.quadraticCurveTo(x+r*.2,y-r*.7,x+r,y-r*.7);
-      g.stroke();
-    }
-  } else if (n === 1) frame(0, 0, 0, w, h);
-  else {
-    const right = n === 2 ? 736 : 880;
-    frame(0, 0, 0, right-gap, h);
-    const rows = n === 5 ? 2 : n-1;
-    const cols = n === 5 ? 2 : 1;
-    const cellW = (w-right+gap)/cols, cellH = (h+gap)/rows;
-    for (let j = 0; j < n-1; j++) frame(j+1, right + (j%cols)*cellW, Math.floor(j/cols)*cellH, cellW-gap, cellH-gap);
-  }
-  return canvas.toDataURL("image/jpeg", 0.88);
-}
-
 // ---------- el libro ----------
 
-class Book {
-  constructor(jsPDF, album, maps, images, { opts, wiki }) {
-    this.doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
+class Book extends Pages {
+  constructor(jsPDF, fonts, album, maps, images, { opts, wiki, dpi }) {
+    super(jsPDF, fonts, images, dpi);
     this.album = album;
     this.maps = maps;
-    this.images = images;
     this.opts = opts;
     this.wiki = wiki;
     this.y = M;
     this.context = ""; // texto del encabezado de las páginas siguientes
-    this.labels = new Map(); // nº de página -> { text, banded }
     this.contents = [];
     this.dayLinks = new Map();
     this.dayPages = new Map();
+    this.calendarLinks = [];
     this.accent = P[0];
     this.sectionTitle = "Álbum de viaje";
-    this.labels.set(1, { cover: true });
   }
 
-  fill(hex) { this.doc.setFillColor(...rgb(hex)); }
-  ink(hex) { this.doc.setTextColor(...rgb(hex)); }
-  stroke(hex) { this.doc.setDrawColor(...rgb(hex)); }
-  get pageNumber() { return this.doc.internal.getCurrentPageInfo().pageNumber; }
+  // Al terminar una hoja de lista con mucho papel en blanco, se recorta el papel donde acaba el texto y vuelve a asomar el fondo.
+  settle() {
+    const flow = this.flow, y = this.y + 9;
+    this.flow = null;
+    if (!flow || flow.page !== this.pageNumber || H - 18 - y < 44) return;
+    const art = this.start({ on: flow.page, theme: flow.theme, seed: `${flow.seed}bis` }), { g, r } = art;
+    g.save();
+    g.beginPath();
+    g.rect(0, y - 6, W, H);
+    g.clip();
+    arte.note(g, "torn", 7, 14, W - 14, y - 14, "rgba(255,254,250,.96)", r);
+    g.restore();
+    art.busy.push({ x0: 0, y0: 0, x1: W, y1: y + 3 });
+    this.finish(art, { stickers: 7, doodles: 6, whisper: true, from: y - 6 });
+  }
+  start(options) {
+    this.settle();
+    return super.start(options);
+  }
 
-  page(label = this.context, banded = false) {
-    this.doc.addPage();
-    this.labels.set(this.pageNumber, { text: label, banded, accent: this.accent, section: this.sectionTitle });
-    this.y = M + 6;
+  // Hoja para listas y tablas: fondo pintado como las demás y, encima, un papel claro donde se escribe.
+  page(label = this.context) {
+    const names = ["cuaderno", "acuarela", "kraft", "retro", "mar", "arte", "comida", "camino", "naturaleza", "magia"].filter((n) => n !== this.theme);
+    const theme = names.sort((a, b) => (this.themesUsed.get(a) ?? 0) - (this.themesUsed.get(b) ?? 0))[0];
+    this.themesUsed.set(theme, (this.themesUsed.get(theme) ?? 0) + 1);
+    const seed = `${this.sectionTitle}${label}`, art = this.start({ theme, seed });
+    const { g, r, t } = art;
+    arte.note(g, "torn", 7, 14, W - 14, H - 32, "rgba(255,254,250,.9)", r);
+    arte.tape(g, W / 2 + r(-40, 40), 14.5, 34, r(-3, 3), arte.blend(t.a, "#ffffff", 0.2), r);
+    const list = r.shuffle(t.stickers);
+    [[W - 9, 19], [8, 25], [W - 8, H - 27], [9, H - 26]].forEach(([x, y], i) => arte.sticker(g, list[i], x, y, i % 2 ? 11 : 14, r(-18, 18)));
+    const head = [this.sectionTitle, label !== this.sectionTitle ? label : ""].filter(Boolean).join("  ·  ");
+    arte.wash(g, 13, 4, this.width(latin(head), "bold", 8.5) + 6, 7, "cuaderno", 0.8);
+    art.ops.push(() => this.tag(head, 16, 8.8, 8.5, C.brand));
+    this.finish(art, { stickers: 0, doodles: 0 });
+    this.flow = { page: this.pageNumber, theme, seed };
+    this.y = M + 9;
   }
 
   need(h) {
@@ -196,7 +162,7 @@ class Book {
   // Párrafo con saltos de línea y de página automáticos.
   text(str, { size = 10, style = "normal", color = C.ink, x = M, w = CW, lh = 1.4, gap = 1.2 } = {}) {
     const d = this.doc;
-    d.setFont("helvetica", style);
+    this.font(style);
     d.setFontSize(size);
     this.ink(color);
     const lineH = size * PT * lh;
@@ -212,9 +178,10 @@ class Book {
 
   heading(str, { size = 18, color = C.ink } = {}) {
     this.need(size * PT * 2 + 6);
-    this.fill(C.brand);
-    this.doc.roundedRect(M, this.y + 1, 2.2, size * PT * 1.3, 1, 1, "F");
-    this.text(str, { size, style: "bold", color, x: M + 6, w: CW - 6, gap: 3 });
+    // Trazo de rotulador detrás del título.
+    this.fill(this.accent);
+    this.doc.roundedRect(M - 1, this.y + size * PT * 0.62, Math.min(CW, this.width(latin(str), "title", size) + 5), size * PT * 0.5, 1.8, 1.8, "F");
+    this.text(str, { size, style: "title", color, x: M + 1, w: CW - 2, gap: 4 });
   }
 
   subheading(str) {
@@ -222,26 +189,10 @@ class Book {
     this.text(str.toUpperCase(), { size: 8.5, style: "bold", color: C.muted, gap: 1.6 });
   }
 
-  // Estrellas dibujadas (la fuente del PDF no tiene ★). Devuelve el ancho ocupado.
-  stars(x, cy, n, r = 1.7) {
-    const d = this.doc;
-    for (let i = 0; i < 5; i++) {
-      const cx = x + r + i * (r * 2 + 0.7);
-      const pts = Array.from({ length: 10 }, (_, k) => {
-        const a = (-90 + k * 36) * (Math.PI / 180);
-        const rr = k % 2 ? r * 0.45 : r;
-        return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
-      });
-      this.fill(i < n ? C.gold : C.line);
-      d.lines(pts.slice(1).map((p, k) => [p[0] - pts[k][0], p[1] - pts[k][1]]), pts[0][0], pts[0][1], [1, 1], "F", true);
-    }
-    return 5 * (r * 2 + 0.7);
-  }
-
   // Línea de datos con piezas: texto, { url, text } (enlace) o { stars }.
   meta(parts, { x = M, w = CW, size = 8.8 } = {}) {
     const d = this.doc;
-    d.setFont("helvetica", "normal");
+    this.font("normal");
     d.setFontSize(size);
     const lineH = size * PT * 1.6;
     this.need(lineH);
@@ -262,7 +213,7 @@ class Book {
       }
       if (part.stars) cx += this.stars(cx, this.y + lineH / 2 - 0.2, part.stars);
       else {
-        d.setFont("helvetica", "normal");
+        this.font("normal");
         d.setFontSize(size);
         this.ink(part.url ? C.brand : C.muted);
         d.text(text, cx, this.y + size * PT * 0.95);
@@ -273,93 +224,13 @@ class Book {
     this.y += lineH + 0.8;
   }
 
-  quote(c, { x, w, color }) {
-    const d = this.doc;
-    d.setFont("helvetica", "italic");
-    d.setFontSize(9);
-    const lines = d.splitTextToSize(`“${latin(c.body)}”`, w - 6);
-    const lineH = 9 * PT * 1.4;
-    const h = lines.length * lineH + 4.4;
-    this.need(h);
-    this.fill(color);
-    d.rect(x, this.y, 0.9, h - 1, "F");
-    this.ink(C.ink);
-    d.setFont("helvetica", "italic");
-    d.setFontSize(9);
-    lines.forEach((line, i) => d.text(line, x + 4, this.y + 9 * PT * 0.85 + i * lineH));
-    d.setFont("helvetica", "bold");
-    d.setFontSize(7.6);
-    this.ink(C.muted);
-    d.text(latin(c.created_by_name || "Alguien"), x + 4, this.y + lines.length * lineH + 2.6);
-    this.y += h + 1;
-  }
-
-  photoGrid(photos, { x = M, w = CW, cols = 3, boxH = 38, gap = 3 } = {}) {
-    if (!photos.length) return;
-    const d = this.doc;
-    const cellW = (w - gap * (cols - 1)) / cols;
-    for (let i = 0; i < photos.length; i += cols) {
-      const row = photos.slice(i, i + cols);
-      const rowH = boxH + 9 + (row.some((p) => p.caption) ? 3.6 : 0);
-      this.need(rowH);
-      row.forEach((p, k) => {
-        const cx = x + k * (cellW + gap);
-        const img = this.images.get(p.id);
-        this.fill(C.soft);
-        d.rect(cx, this.y, cellW, boxH, "F");
-        if (img) {
-          const scale = Math.min(cellW / img.w, boxH / img.h);
-          const iw = img.w * scale;
-          const ih = img.h * scale;
-          d.addImage(img.data, "JPEG", cx + (cellW - iw) / 2, this.y + (boxH - ih) / 2, iw, ih, undefined, "FAST");
-        } else {
-          d.setFont("helvetica", "italic");
-          d.setFontSize(7.5);
-          this.ink(C.muted);
-          d.text("foto no disponible", cx + cellW / 2, this.y + boxH / 2, { align: "center" });
-        }
-        let ty = this.y + boxH + 3.4;
-        if (p.caption) {
-          d.setFont("helvetica", "italic");
-          d.setFontSize(7.6);
-          this.ink(C.ink);
-          const lines = d.splitTextToSize(latin(p.caption), cellW);
-          d.text(lines.length > 1 ? `${lines[0].replace(/\s+\S*$/, "")}...` : lines[0] ?? "", cx, ty, { maxWidth: cellW });
-          ty += 3.6;
-        }
-        d.setFont("helvetica", "normal");
-        d.setFontSize(7.2);
-        this.ink(C.muted);
-        this.tag([p.created_by_name,when(p)].filter(Boolean).join(" · "),cx,ty,7.2,C.muted,"left",cellW,"normal");
-        if (hasCoords(p)) {
-          this.ink("#8a98ad");
-          d.text(coords(p), cx, ty + 3.2, { maxWidth: cellW });
-          d.link(cx, ty + 0.8, cellW, 3, { url: mapsUrl(p) });
-        }
-      });
-      this.y += rowH;
-    }
-  }
-
-  mapPicture(id, caption) {
-    const image = this.maps.get(id);
-    if (!image) return;
-    const h = (CW * 520) / 900;
-    this.need(h + 6);
-    this.doc.addImage(image, "JPEG", M, this.y, CW, h, undefined, "FAST");
-    this.stroke(C.line);
-    this.doc.rect(M, this.y, CW, h, "S");
-    this.y += h + 1.5;
-    if (caption) this.text(caption, { size: 8, color: C.muted, gap: 3 });
-  }
-
   // ---------- páginas ----------
 
   tag(str, x, y, size=10, color=C.ink, align="left", width=CW, style="bold") {
     const d = this.doc;
     let value = latin(str).replace(/\n/g, " ");
     this.ink(color);
-    d.setFont("helvetica", style);
+    this.font(style);
     d.setFontSize(size);
     if (d.getTextWidth(value) > width) {
       d.setFontSize(Math.max(7, size * width / d.getTextWidth(value)));
@@ -368,66 +239,101 @@ class Book {
     d.text(value, x, y, {align});
   }
 
-  cover(coverData) {
-    const { trip, stats, perDay } = this.album;
-    const d = this.doc;
-    this.fill(C.paper);
-    d.rect(0,0,W,H,"F");
+  async cover() {
+    const { trip, stats, perDay, cover } = this.album;
     const cities = [...new Set(perDay.map((r)=>r.city).filter(Boolean))];
     const dest = trip.destination && trip.destination !== "Destino por definir" ? trip.destination : cities.join("  /  ");
-    this.tag("ÁLBUM DE VIAJE", M, 21, 11, C.brand);
-    P.forEach((color,i)=>{
-      this.fill(color);
-      d.circle(W-M-4-10*i, 19.5, 4, "F");
+    const art = this.start({ on: 1, seed: trip.name, theme: "playa" });
+    const { g, r, t } = art;
+    const photos = cover.filter((p) => this.images.has(p.id)).slice(0, 5), bitmaps = await this.decode(photos);
+    // Título grande, a mano alzada.
+    const name = latin(trip.name || "Nuestro viaje");
+    let size = 58;
+    while (size > 24 && this.width(name, "title", size) > CW - 6) size -= 2;
+    this.font("title", size);
+    const title = this.doc.splitTextToSize(name, CW - 4).slice(0, 2), step = size * PT * 1.1;
+    const y0 = 30, bottom = y0 + step * title.length;
+    title.forEach((row, i) => arte.marker(g, 105 - this.width(row, "title", size) / 2, y0 + step * i + size * PT * 0.72, this.width(row, "title", size), t.a, r));
+    art.busy.push({ x0: 10, y0: 10, x1: 200, y1: bottom + 22 });
+    art.ops.push(() => {
+      this.spin("el álbum de nuestro viaje", 105, 18, -2, { size: 22, color: t.ink });
+      title.forEach((row, i) => this.spin(row, 105, y0 + step * (i + 0.42), 0, { style: "title", size, color: t.title }));
+      if (dest) this.spin(dest, 105, bottom + 7, 0, { style: "title", size: 15, color: t.ink });
+      if (trip.start && trip.end) this.spin(`${fullDate.format(utc(trip.start))} – ${fullDate.format(utc(trip.end))}`, 105, bottom + 14.5, 0, { style: "normal", size: 11, color: t.ink });
     });
-    this.tag(trip.name || "Nuestro viaje", M, 48, 39);
-    if (dest) this.tag(dest, M, 61, 15, C.brand);
-    if (trip.start && trip.end) this.tag(`${fullDate.format(utc(trip.start))} – ${fullDate.format(utc(trip.end))}`, M, 72, 12, C.muted, "left", CW, "normal");
-    d.addImage(coverData, "JPEG", M, 83, CW, 126, undefined, "FAST");
-    const facts = [[perDay.length || stats.days,"JORNADAS"], [stats.activities,"PLANES"], [stats.photos,"FOTOS"], [stats.km ? formatKm(stats.km) : stats.places, stats.km ? "DE ITINERARIO" : "LUGARES"]];
-    facts.forEach(([v,label],i)=>{
-      const x=M+i*46.5;
-      this.fill(P[i]);
-      d.roundedRect(x,217,42.5,30,4,4,"F");
-      this.tag(v, x+21.25, 231, 18, C.ink, "center", 38);
-      this.tag(label, x+21.25, 240, 8, C.muted, "center", 38);
+    const top = bottom + 21, box = { x: 11, y: top, w: 188, h: 226 - top };
+    if (photos.length) this.paste(art, photos, arte.collage(photos.map((p) => this.aspect(p) * 0.94), box, r, 300).cells, bitmaps);
+    else {
+      arte.sticker(g, "🏝️", 105, top + box.h / 2, 78, -4);
+      art.busy.push({ x0: 60, y0: top + 20, x1: 150, y1: top + box.h - 20 });
+    }
+    if (trip.start) {
+      const day = new Date(utc(trip.start));
+      arte.postmark(g, 176, 244, 15, (dest || trip.name).split(/[/,(]/)[0].trim(), [String(day.getUTCDate()), monthShort.format(day)], t.title);
+      art.busy.push({ x0: 158, y0: 227, x1: 206, y1: 262 });
+    }
+    // Las cifras, en etiquetas de papel.
+    const facts = [[stats.tripDays || stats.days, "días"], [stats.activities, "planes"], [stats.photos, "fotos"], [stats.km ? formatKm(stats.km) : stats.places, stats.km ? "de itinerario" : "lugares"]];
+    facts.forEach(([v, label], i) => {
+      const x = 29 + i * 36.5, y = 243 + (i % 2) * 4, turn = r(-5, 5);
+      arte.blot(g, x, y, 17, 12.5, arte.blend([t.c, t.b, t.a, "#c6a4f5"][i], "#ffffff", 0.45), r);
+      art.busy.push({ x0: x - 18, y0: y - 14, x1: x + 18, y1: y + 14 });
+      art.ops.push(() => {
+        this.spin(String(v), x, y - 2.2, turn, { style: "title", size: 19, color: C.ink, width: 30 });
+        this.spin(label, x, y + 5, turn, { size: 13.5, color: C.ink, width: 30 });
+      });
     });
-    this.tag(stats.authors.join("   ·   "), M, 263, 11, C.ink, "left", CW, "normal");
-    this.stroke(C.line);
-    d.line(M,272,W-M,272);
-    this.tag("ABRIR EL ÍNDICE   >", W-M,282,9,C.brand,"right");
-    d.link(W-M-55,274,55,14,{pageNumber:2});
+    const authors = stats.authors.length ? `por ${stats.authors.length > 1 ? `${stats.authors.slice(0, -1).join(", ")} y ${stats.authors.at(-1)}` : stats.authors[0]}` : "";
+    arte.wash(g, 30, 264, 150, 16, "playa", 0.75);
+    art.busy.push({ x0: 24, y0: 260, x1: 186, y1: 292 });
+    art.ops.push(() => {
+      if (authors) this.spin(authors, 105, 269, -1, { size: 21, color: t.ink, width: 142 });
+      this.spin("abrir el índice", 105, 279, 0, { style: "bold", size: 10, color: t.title });
+      this.doc.link(65, 274, 80, 10, { pageNumber: 2 });
+    });
+    this.finish(art, { stickers: 8, foot: false });
+    for (const b of bitmaps.values()) b.close?.();
   }
 
-  section(title, subtitle, draw) {
+  async section(title, subtitle, emoji, draw) {
     this.accent = P[this.contents.length % P.length];
     this.sectionTitle = title;
     const page = this.pageNumber + 1;
-    draw();
-    if (page <= this.pageNumber) this.contents.push({title,subtitle,page,color:this.accent});
+    await draw();
+    if (page <= this.doc.getNumberOfPages()) this.contents.push({title,subtitle,emoji,page,color:this.accent});
   }
 
+  // El índice, como un tablón con un papelito por sección. La página 2 se dejó en blanco: se pinta cuando ya se sabe dónde empieza todo.
   contentsPage() {
-    const d=this.doc;
-    d.setPage(2);
-    this.tag("Índice",M,32,28);
-    this.tag("Tocá una sección para ir a ella. Desde el pie de cada página podés volver acá.",M,43,11,C.muted,"left",CW,"normal");
-    this.contents.forEach(({title,subtitle,page,color},i)=>{
-      const y=56+i*31;
-      this.fill(color);
-      d.roundedRect(M,y,CW,26,4,4,"F");
-      this.tag(String(i+1).padStart(2,"0"), M+7, y+15.5, 14, C.brand);
-      this.tag(title,M+24,y+11,14);
-      this.tag(subtitle,M+24,y+19,9.5,C.muted,"left",CW-52,"normal");
-      this.tag(`p. ${page}`,W-M-6,y+15.5,11,C.brand,"right");
-      d.link(M,y,CW,26,{pageNumber:page});
+    const art = this.start({ on: 2, theme: "cuaderno", seed: "indice" }), { g, r, t } = art;
+    const n = this.contents.length, step = Math.min(31, 212 / n), h = step - 6;
+    arte.marker(g, 18, 31, 62, "#ffd166", r);
+    arte.wash(g, 18, 36, 150, 7, "cuaderno", 0.8);
+    art.busy.push({ x0: 10, y0: 10, x1: 172, y1: 46 });
+    art.ops.push(() => {
+      this.spin("Índice", 18, 25, 0, { style: "title", size: 40, color: t.title, align: "left" });
+      this.spin("Tocá un papelito para ir a esa parte. Desde el pie de cada página podés volver acá.", 19, 39.5, 0, { style: "normal", size: 10, color: t.ink, align: "left" });
     });
-    const y=65+this.contents.length*31;
-    if (y<247) {
-      this.tag("SOBRE ESTE ÁLBUM",M,y,9,C.brand);
-      this.tag("Las distancias del itinerario son estimaciones entre paradas. Los importes de los planes",M,y+9,10,C.muted,"left",CW,"normal");
-      this.tag("y los gastos compartidos se muestran por separado para evitar contarlos dos veces.",M,y+15,10,C.muted,"left",CW,"normal");
+    this.contents.forEach(({ title, subtitle, emoji, page, color }, i) => {
+      const x = i % 2 ? 22 : 13, y = 52 + i * step, w = 175;
+      arte.note(g, "torn", x, y, w, h, color, r);
+      arte.tape(g, x + r(24, w - 40), y, 24, r(-5, 5), arte.blend(r.pick([t.a, "#ffb3a7", "#ffd166", "#9fd8c4"]), "#ffffff", 0.1), r);
+      arte.sticker(g, emoji, x + 14, y + h / 2, Math.min(17, h * 0.75), r(-10, 10));
+      art.busy.push({ x0: x - 2, y0: y - 4, x1: x + w + 2, y1: y + h + 2 });
+      art.ops.push(() => {
+        this.spin(title, x + 28, y + h * 0.36, 0, { style: "title", size: 17, color: C.ink, align: "left" });
+        this.spin(subtitle, x + 28, y + h * 0.72, 0, { style: "normal", size: 9.5, color: C.muted, align: "left", width: 122 });
+        this.spin(`p. ${page}`, x + w - 7, y + h * 0.5, 0, { style: "title", size: 13, color: C.brand, align: "right" });
+        this.doc.link(x, y, w, h, { pageNumber: page });
+      });
+    });
+    const y = 53 + n * step;
+    if (y < 262) {
+      arte.wash(g, 16, y, 178, 11, "cuaderno", 0.8);
+      art.busy.push({ x0: 12, y0: y - 2, x1: 198, y1: y + 14 });
+      art.ops.push(() => this.write(this.lines([{ text: "Las distancias del itinerario son estimaciones entre paradas. Los importes de los planes y los gastos compartidos se muestran por separado para no contarlos dos veces.", size: 8.6, color: C.muted }], 174), 18, y + 1, C.muted));
     }
+    this.finish(art, { stickers: 5, doodles: 8 });
   }
 
   insights() {
@@ -475,76 +381,173 @@ class Book {
     this.text(`${info.located} % de las fotos tienen ubicación. Usamos la hora de la cámara o, si falta, la de subida en Florida.`,{size:9,color:C.muted});
   }
 
-  memory(r) {
-    this.need(38);
-    this.subheading(`Recuerdo de la noche  ·  ${r.messages} ${r.messages===1?"mensaje":"mensajes"}`);
-    if (r.route) this.text(`${r.route.who} · ${formatKm(r.route.km)} en línea recta entre ${r.route.n} paradas según fotos y gastos.`,{size:10,color:C.brand});
-    if (r.places.length) this.text(`En las fotos · ${r.places.join(" / ")}`,{size:10});
-    for (const q of r.quotes) this.quote({...q,created_by_name:q.name},{x:M,w:CW,color:BARS[2]});
-    this.y+=3;
+  memoryPiece(r) {
+    const parts = [
+      { text: "RECUERDO DE LA NOCHE", style: "bold", size: 8.5, color: "#8a5fd0" },
+      { text: `${r.messages} ${r.messages === 1 ? "mensaje" : "mensajes"} en el chat`, size: 9, color: C.muted },
+      r.route && { text: `${r.route.who} · ${formatKm(r.route.km)} en línea recta entre ${r.route.n} paradas según fotos y gastos.`, size: 9.5 },
+      r.places.length && { text: `En las fotos · ${r.places.join(" / ")}`, size: 9.5 },
+      ...r.quotes.map((q) => ({ text: `“${latin(q.body)}” — ${q.name || "Alguien"}`, style: "hand", size: 15 })),
+    ].filter(Boolean);
+    return { parts, photos: [], emoji: "🌙", kind: "bubble", hint: { text: "noche", hour: 22 } };
   }
 
-  otherNights() {
-    const days=new Set(this.album.chapters.map((c)=>c.day));
-    const rows=this.album.recaps.filter((r)=>!days.has(r.day)).reverse();
+  async otherNights() {
+    const days = new Set(this.album.chapters.map((c) => c.day));
+    const rows = this.album.recaps.filter((r) => !days.has(r.day)).reverse();
     if (!rows.length) return;
-    this.context="Más noches del viaje";
-    this.page("");
-    this.heading(this.context);
-    for (const r of rows) {
-      this.need(54);
-      this.text(fullDate.format(utc(r.day)),{style:"bold",size:14});
-      this.memory(r);
-    }
+    const pieces = rows.map((r) => {
+      const piece = this.memoryPiece(r);
+      piece.parts.unshift({ text: fullDate.format(utc(r.day)), style: "title", size: 15 });
+      return piece;
+    });
+    await this.compose(pieces, { seed: "noches", opener: this.banner("Más noches del viaje", "lo que se dijo cuando ya no había fotos") });
   }
 
-  statsPage() {
-    const { stats, highlights } = this.album;
-    this.context = "El viaje en cifras";
-    this.page("");
-    this.heading("El viaje en cifras", { size: 22 });
+  // Cabecera sencilla de una lámina: título a rotulador y una frase a mano.
+  banner(title, line) {
+    return {
+      height: 48,
+      draw: (art) => {
+        const { g, r, t } = art, size = 34;
+        const w = Math.min(CW, this.width(latin(title), "title", size));
+        arte.wash(g, 16, 14, w + 4, 26, art.name, 0.4);
+        arte.marker(g, 17, 27, w, t.b, r);
+        art.busy.push({ x0: 8, y0: 8, x1: 24 + Math.max(w, Math.min(170, this.width(latin(line), "hand", 18))), y1: 45 });
+        art.ops.push(() => {
+          this.spin(title, 17, 22, 0, { style: "title", size, color: t.title, align: "left" });
+          this.spin(line, 18, 36, -1, { size: 18, color: t.ink, align: "left", width: 170 });
+        });
+      },
+    };
+  }
+
+  // Las cifras del viaje, como manchas de pintura de distintos tamaños, y el mapa pegado debajo.
+  async statsPage() {
+    const { stats, highlights, photoIndex, cover } = this.album;
     const tiles = [
       [String(stats.days), stats.days === 1 ? "día con recuerdos" : "días con recuerdos"],
       [String(stats.places), stats.places === 1 ? "lugar en el mapa" : "lugares en el mapa"],
-      [stats.km ? formatKm(stats.km) : "-", stats.kmByRoad ? "itinerario por carretera" : "itinerario estimado"],
       [String(stats.photos), stats.photosLocated ? `fotos (${stats.photosLocated} con ubicación)` : "fotos"],
+      [stats.km ? formatKm(stats.km) : "-", stats.kmByRoad ? "itinerario por carretera" : "itinerario estimado"],
       [money.format(stats.spent), "costo de los planes"],
       [stats.foodPlaces ? String(stats.foodPlaces) : "-", stats.foodAverage ? `sitios para comer (media ${stats.foodAverage.toFixed(1).replace(".", ",")}/5)` : "sitios para comer"],
     ];
-    const gap = 5;
-    const tw = (CW - gap * 2) / 3;
-    const th = 27;
-    tiles.forEach(([value, label], i) => {
-      const x = M + (i % 3) * (tw + gap);
-      const y = this.y + Math.floor(i / 3) * (th + gap);
-      this.fill(P[i]);
-      this.doc.roundedRect(x, y, tw, th, 3, 3, "F");
-      this.doc.setFont("helvetica", "bold");
-      this.doc.setFontSize(value.length > 9 ? 14 : 19);
-      this.ink(C.brand);
-      this.doc.text(latin(value), x + 4, y + 11.5);
-      this.doc.setFont("helvetica", "normal");
-      this.doc.setFontSize(8);
-      this.ink(C.muted);
-      this.doc.text(this.doc.splitTextToSize(latin(label), tw - 8), x + 4, y + 17.5);
+    const art = this.start({ theme: "arte", seed: "cifras" }), { g, r, t } = art, map = this.maps.get("overview");
+    this.themesUsed.set("arte", 1);
+    this.banner("El viaje en cifras", "todo lo que cabe en unos días").draw(art);
+    const big = map ? 1 : 1.32, spots = [[42, 74, 33], [106, 68, 27], [168, 78, 31], [38, 126, 25], [100, 121, 32], [167, 131, 27]];
+    const colors = r.shuffle(["#ffc2cd", "#bfe3ff", "#ffe29a", "#c9f0cf", "#e2d1fb", "#ffd3b8"]);
+    tiles.forEach(([value, text], i) => {
+      const [x, y0, s] = spots[i], y = 50 + (y0 - 42) * big, turn = r(-5, 5);
+      arte.blot(g, x, y, s, s * 0.76 * (map ? 1 : 1.15), colors[i], r);
+      art.busy.push({ x0: x - s, y0: y - s * 0.8, x1: x + s, y1: y + s * 0.8 });
+      art.ops.push(() => {
+        this.spin(value, x, y - s * 0.14, turn, { style: "title", size: s * 1.15, color: C.ink, width: s * 1.6 });
+        this.font("hand", 14);
+        this.doc.splitTextToSize(latin(text), s * 1.6).slice(0, 2).forEach((row, k) => this.spin(row, x, y + s * 0.22 + k * 5.2, turn, { size: 14, color: C.ink, width: s * 1.6 }));
+      });
     });
-    this.y += 2 * (th + gap) + 2;
-    if (this.maps.get("overview")) {
-      this.subheading("El recorrido");
-      this.mapPicture("overview");
+    if (map) {
+      const image = await mapPicture(map);
+      const spec = { x: 105, y: 214, w: 158, h: 91, turn: -2.2, shape: "polaroid", seed: "mapa" };
+      arte.framed(g, image, spec);
+      arte.tape(g, 40, 170, 30, -38, "#ffd166", r);
+      arte.tape(g, 166, 164, 30, 34, "#ff9fb0", r);
+      art.busy.push({ x0: 22, y0: 162, x1: 188, y1: 276 });
+      art.ops.push(() => this.spin("por acá anduvimos", 107, 267, -2.2, { size: 19, color: C.ink }));
     }
+    this.finish(art, { stickers: 7, doodles: 7, whisper: true });
+
     const facts = [
-      highlights.topFood && `Mejor valorado para comer: ${highlights.topFood.title} (${highlights.topFood.rating}/5)`,
-      highlights.busiest && `Día con más planes: ${highlights.busiest.title} (${highlights.busiest.activities.length} actividades)`,
-      highlights.longest && `Ruta más larga: ${highlights.longest.title} (${formatKm(highlights.longest.km)})`,
-      highlights.priciest && `Plan más caro: ${highlights.priciest.title} (${money.format(highlights.priciest.cost)})`,
-      stats.authors.length && `Han aportado: ${stats.authors.join(", ")}`,
-      stats.comments && `${stats.comments} ${stats.comments===1 ? "comentario" : "comentarios"} en las actividades`,
+      highlights.topFood && ["Lo más rico", `${highlights.topFood.title} (${highlights.topFood.rating}/5)`],
+      highlights.busiest && ["El día más movido", `${highlights.busiest.title}: ${highlights.busiest.activities.length} actividades`],
+      highlights.longest && ["La ruta más larga", `${highlights.longest.title} (${formatKm(highlights.longest.km)})`],
+      highlights.priciest && ["El plan más caro", `${highlights.priciest.title} (${money.format(highlights.priciest.cost)})`],
+      stats.comments && ["Se dijo de todo", `${stats.comments} ${stats.comments === 1 ? "comentario" : "comentarios"} en las actividades`],
     ].filter(Boolean);
-    if (facts.length) {
-      this.subheading("Destacados");
-      for (const f of facts) this.text(`•  ${f}`, { size: 10, gap: 1.6 });
+    // La foto del viaje: la que más reacciones tiene (si nadie reaccionó todavía, una de la portada).
+    const all = photoIndex.map((e) => e.photo).filter((p) => this.images.has(p.id));
+    const best = [...all].sort((a, b) => love(b) - love(a))[0], loved = best ? love(best) : 0, photo = loved ? best : cover.find((p) => this.images.has(p.id));
+    if (!photo && !facts.length) return;
+    const parts = facts.flatMap(([title, text]) => [{ text: title, style: "hand", size: 16, color: "#c0446a", gap: 0 }, { text, size: 10, gap: 2.4 }]);
+    const line = loved ? `${loved} ${loved === 1 ? "reacción" : "reacciones"} del grupo${photo.created_by_name ? `, y la sacó ${photo.created_by_name}` : ""}` : photo ? "de esas que hay que imprimir" : "lo mejor de cada cosa";
+    await this.compose([{ parts, photos: photo ? [photo] : [], emoji: "🏆", hint: {} }], { seed: "mejor", hint: {}, opener: this.banner(photo ? "La foto del viaje" : "Destacados", line) });
+  }
+
+  // Una ficha por persona, con una foto suya y lo que más hizo.
+  async crew() {
+    const { perPerson, photoIndex } = this.album;
+    const people = perPerson.map((p) => {
+      const own = photoIndex.map((e) => e.photo).filter((x) => x.created_by_name === p.name && this.images.has(x.id));
+      return { ...p, love: own.reduce((n, x) => n + love(x), 0), photo: [...own].sort((a, b) => love(b) - love(a))[0] };
+    });
+    if (!people.some((p) => p.photo)) return;
+    const top = (key) => {
+      const max = Math.max(...people.map((p) => p[key] || 0)), who = people.filter((p) => p[key] === max);
+      return max > 0 && who.length === 1 ? who[0].name : "";
+    };
+    const roles = [["photos", "📸", "ojo de águila: quien más fotos sacó"], ["love", "💖", "imán de corazones"], ["comments", "💬", "la voz del grupo"], ["places", "🧭", "la brújula oficial"], ["audios", "🎙️", "la radio del viaje"], ["paid", "💳", "la billetera más generosa"]];
+    const winners = roles.map(([key, emoji, text]) => ({ who: top(key), emoji, text })), spare = ["buena compañía, siempre", "el alma de la fiesta", "sin su risa no era lo mismo", "imprescindible en cada foto"];
+    for (let i = 0, n; i < people.length; i += n) {
+      n = this.share(people.length - i, 5);
+      const group = people.slice(i, i + n), art = this.start({ seed: `equipo${i}`, theme: i ? undefined : "acuarela" }), { g, r, t } = art;
+      const bitmaps = await this.decode(group.map((p) => p.photo).filter(Boolean));
+      this.banner(i ? "Más del equipo" : "El equipo", "sin ellos, esto era solo un mapa").draw(art);
+      const rowH = Math.min(74, 222 / group.length);
+      group.forEach((p, k) => {
+        const left = k % 2 === 0, y = 50 + k * rowH + rowH / 2, size = Math.min(rowH - 14, 58), x = left ? 50 : 160, image = p.photo && bitmaps.get(p.photo.id);
+        const spec = { x, y, w: size * 1.12, h: size, turn: left ? -3 : 3, shape: ["scallop", "blob", "leaf", "stamp", "print"][k], seed: p.name };
+        if (image) arte.framed(g, image, spec);
+        else {
+          arte.blot(g, x, y, size * 0.5, size * 0.46, arte.blend(t.b, "#ffffff", 0.3), r);
+          arte.sticker(g, "😎", x, y, size * 0.6, -6);
+        }
+        art.busy.push({ photo: true, x0: x - size * 0.6, y0: y - size / 2, x1: x + size * 0.6, y1: y + size / 2 });
+        const mine = winners.filter((w) => w.who === p.name).slice(0, 2);
+        const say = mine.length ? mine : [{ emoji: "🫶", text: spare[(i + k) % spare.length] }];
+        const count = (n, one, many) => n && `${n} ${n === 1 ? one : many}`;
+        const facts = [count(p.photos, "foto", "fotos"), count(p.places, "lugar", "lugares"), count(p.comments, "comentario", "comentarios"), count(p.audios, "audio", "audios"), count(p.love, "reacción", "reacciones")].filter(Boolean).join("  ·  ");
+        const rows = this.lines([{ text: p.name, style: "title", size: 22, color: t.title, gap: 1 }, ...say.map((w) => ({ text: w.text, style: "hand", size: 16, gap: 0.4 })), ...(facts ? [{ text: facts, size: 9, color: C.muted, gap: 0 }] : [])], 84);
+        const h = this.height(rows), box = { x: left ? 92 : 20, y: y - h / 2, w: 98, h };
+        this.card(art, rows, box, { emoji: say[0].emoji });
+      });
+      this.finish(art, { stickers: 6, whisper: true });
+      for (const b of bitmaps.values()) b.close?.();
     }
+  }
+
+  // Última página: todas las fotos formando un corazón.
+  async farewell() {
+    const photos = this.album.photoIndex.map((e) => e.photo).filter((p) => this.images.has(p.id));
+    if (photos.length < 3) return;
+    const art = this.start({ theme: "noche", seed: "final" }), { g, r, t } = art;
+    const { cells, cell } = arte.heartCells(photos.length, 105, 138, 172), chosen = r.shuffle(photos);
+    let last = -1, image = null;
+    // Se descomprimen de una en una: aquí pueden estar todas las del viaje.
+    const slots = cells.map((at, i) => ({ at, i: i % chosen.length })).sort((a, b) => a.i - b.i);
+    for (const { at, i } of slots) {
+      if (i !== last) {
+        image?.close?.();
+        image = await createImageBitmap(this.images.get(chosen[i].id).blob);
+        last = i;
+      }
+      arte.framed(g, image, { x: at[0], y: at[1], w: cell * 0.86, h: cell * 0.86, turn: r(-6, 6), shape: "tile", seed: String(i) });
+    }
+    image?.close?.();
+    const xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]);
+    art.busy.push({ x0: Math.min(...xs) - cell / 2, y0: Math.min(...ys) - cell / 2, x1: Math.max(...xs) + cell / 2, y1: Math.max(...ys) + cell / 2 }, { x0: 20, y0: 14, x1: 190, y1: 48 }, { x0: 14, y0: 228, x1: 196, y1: 280 });
+    const { authors } = this.album.stats;
+    art.ops.push(() => {
+      this.spin("Fin... por ahora", 105, 28, -2, { style: "title", size: 38, color: t.title });
+      this.spin("cada foto de este corazón es un ratito juntos", 105, 42, -1, { size: 18, color: t.ink });
+      authors.slice(0, 10).forEach((name, i, all) => {
+        const cols = Math.min(all.length, 5), row = Math.floor(i / cols), wide = 172 / cols;
+        this.spin(name, 105 + ((i % cols) - (Math.min(cols, all.length - row * cols) - 1) / 2) * wide, 238 + row * 13, [-5, 3, -2, 5, -4][i % 5], { size: 25, color: ["#ffd0dd", "#bfe8ff", "#ffe9a8", "#cdf3d2", "#e3d4ff"][i % 5], width: wide - 4 });
+      });
+      this.spin("¿y el próximo?", 105, 270, 0, { size: 20, color: t.title });
+    });
+    this.finish(art, { stickers: 6, doodles: 5 });
   }
 
   perPerson() {
@@ -569,7 +572,7 @@ class Book {
   daySummary() {
     const days = this.album.perDay;
     if (!days.length) return;
-    const rows = days.map((r) => [r.number ? `Día ${r.number}` : "-", r.label, r.city || "", String(r.plans), String(r.photos), r.km ? formatKm(r.km) : "-", money.format(r.spent || 0)]);
+    const rows = days.map((r) => [r.number ? `Día ${r.number}` : r.phase === "antes" ? "Previa" : r.phase === "despues" ? "Yapa" : "-", r.label, r.city || "", String(r.plans), String(r.photos), r.km ? formatKm(r.km) : "-", money.format(r.spent || 0)]);
     const sum = (k) => days.reduce((s, r) => s + (r[k] || 0), 0);
     rows.push(["Total", "", "", String(sum("plans")), String(sum("photos")), sum("km") ? formatKm(sum("km")) : "-", money.format(days.reduce((s, r) => s + (r.spent || 0), 0))]);
     this.table("Día a día", this.album.ledger ? "Importes compartidos en Cuentas. Las distancias corresponden al itinerario." : "Importes y distancias previstos en el itinerario.", [
@@ -616,37 +619,27 @@ class Book {
 
   awards() {
     const list = this.album.awards;
-    if (!list.length) return;
-    const d = this.doc;
-    this.context = "Premios del viaje";
-    if (!this.album.perPerson.length || this.y > 196) this.page("");
-    else this.y+=10;
-    this.heading("Premios del viaje", { size: 22 });
-    this.text("Datos curiosos calculados automáticamente con todo lo que habéis ido añadiendo.", { size: 10, color: C.muted, gap: 4 });
-    const gap = 5;
-    const cw = (CW - gap) / 2;
-    const ch = 25;
-    list.forEach((a, i) => {
-      if (i % 2 === 0) this.need(ch + gap);
-      const x = M + (i % 2) * (cw + gap);
-      const y = this.y;
-      this.fill(P[i%P.length]);
-      d.roundedRect(x, y, cw, ch, 3, 3, "F");
-      d.addImage(emojiPng(a.emoji), "PNG", x + 4, y + 7.5, 10, 10);
-      d.setFont("helvetica", "bold");
-      d.setFontSize(7.2);
-      this.ink(C.muted);
-      d.text(latin(a.title.toUpperCase()), x + 17, y + 7.2, { maxWidth: cw - 20 });
-      d.setFontSize(11);
-      this.ink(C.ink);
-      const winner = d.splitTextToSize(latin(a.winner), cw - 20)[0] ?? "";
-      d.text(winner, x + 17, y + 13.6);
-      d.setFont("helvetica", "normal");
-      d.setFontSize(8.6);
-      this.ink(C.muted);
-      d.text(latin(a.detail), x + 17, y + 19.2, { maxWidth: cw - 20 });
-      if (i % 2 === 1 || i === list.length - 1) this.y += ch + gap;
-    });
+    for (let i = 0; i < list.length; i += 8) {
+      const art = this.start({ theme: i ? undefined : "retro", seed: `premios${i}` }), { g, r, t } = art;
+      this.banner("Premios del viaje", "y el jurado, que somos nosotros, decidió...").draw(art);
+      const colors = r.shuffle(["#f2b632", "#ef8f7a", "#7cc4b5", "#a894dc", "#7fb8e6", "#ec92b4", "#9cc574", "#e9a15b"]);
+      const group = list.slice(i, i + 8), rows = Math.ceil(group.length / 2), step = Math.min(56, 220 / rows);
+      group.forEach((a, k) => {
+        const alone = k === group.length - 1 && k % 2 === 0, x = alone ? 58 : 11 + (k % 2) * 95, y = 52 + Math.floor(k / 2) * step + (k % 2) * 5;
+        const turn = r(-2, 2);
+        arte.note(g, "torn", x + 16, y + 3, 76, 42, arte.blend(colors[k], "#ffffff", 0.78), r);
+        arte.medal(g, x + 16, y + 20, 14.5, colors[k], a.emoji);
+        art.busy.push({ x0: x, y0: y, x1: x + 94, y1: y + 52 });
+        art.ops.push(() => {
+          this.spin(a.title, x + 62, y + 12, turn, { style: "bold", size: 9, color: C.muted, width: 56 });
+          this.font("title", 15);
+          const names = this.doc.splitTextToSize(latin(a.winner), 54).slice(0, 2);
+          names.forEach((row, n) => this.spin(row, x + 62, y + (names.length > 1 ? 20 : 22) + n * 6.4, turn, { style: "title", size: 15, color: C.ink, width: 56 }));
+          this.spin(a.detail, x + 62, y + (names.length > 1 ? 34 : 32), turn, { size: 15, color: C.ink, width: 56 });
+        });
+      });
+      this.finish(art, { stickers: 6 });
+    }
   }
 
   // «Gastos por categoría»: barras por categoría y, por persona, una barra apilada con lo que le toca y lo que pagó (sin emojis en el texto:
@@ -664,7 +657,7 @@ class Book {
     for (const r of c.rows) {
       this.need(8);
       d.addImage(emojiPng(r.emoji), "PNG", M, this.y, 4.6, 4.6);
-      d.setFont("helvetica", "normal");
+      this.font("normal");
       d.setFontSize(9.5);
       this.ink(C.ink);
       d.text(latin(r.label), M + 6.4, this.y + 3.5);
@@ -674,10 +667,10 @@ class Book {
       d.roundedRect(bx, this.y + 0.4, bw, 4, 2, 2, "F");
       this.fill(CATEGORY_INK.get(r.key) || r.color);
       d.roundedRect(bx, this.y + 0.4, Math.max(3, (r.cents / c.rows[0].cents) * bw), 4, 2, 2, "F");
-      d.setFont("helvetica", "bold");
+      this.font("bold");
       this.ink(C.ink);
       d.text(latin(money.format(r.cents / 100)), W - M - 11, this.y + 3.5, { align: "right" });
-      d.setFont("helvetica", "normal");
+      this.font("normal");
       this.ink(C.muted);
       d.text(latin(r.cents * 100 < c.total ? "<1 %" : `${Math.round((r.cents * 100) / c.total)} %`), W - M, this.y + 3.5, { align: "right" });
       this.y += 7.4;
@@ -688,7 +681,7 @@ class Book {
       const max = data.rows[0].cents;
       for (const p of data.rows) {
         this.need(19);
-        d.setFont("helvetica", "bold");
+        this.font("bold");
         d.setFontSize(10);
         this.ink(C.ink);
         d.text(latin(p.name), M, this.y + 3.6, { maxWidth: CW - 34 });
@@ -723,7 +716,7 @@ class Book {
     if (!l.payments.length) this.text("Todos en paz: nadie debe nada.", { size: 10 });
     for (const p of l.payments) {
       this.need(8);
-      d.setFont("helvetica", "bold");
+      this.font("bold");
       d.setFontSize(10.5);
       this.ink(C.ink);
       d.text(latin(`${p.from}  ->  ${p.to}`), M, this.y + 4);
@@ -735,15 +728,15 @@ class Book {
     this.subheading("Lo que pagó cada uno");
     for (const r of l.rows) {
       this.need(8);
-      d.setFont("helvetica", "bold");
+      this.font("bold");
       d.setFontSize(10);
       this.ink(C.ink);
       d.text(latin(r.name), M, this.y + 4);
-      d.setFont("helvetica", "normal");
+      this.font("normal");
       this.ink(C.muted);
       d.text(latin(`pagó ${money.format(r.paid)}`), M + 70, this.y + 4);
       d.text(latin(`le tocan ${money.format(r.owed)}`), M + 108, this.y + 4);
-      d.setFont("helvetica", "bold");
+      this.font("bold");
       this.ink(r.balance > 0.004 ? C.brand2 : r.balance < -0.004 ? "#b91c1c" : C.muted);
       d.text(latin(`${r.balance > 0.004 ? "+" : r.balance < -0.004 ? "-" : ""}${money.format(Math.abs(r.balance))}`), W - M, this.y + 4, { align: "right" });
       this.stroke(C.line);
@@ -752,7 +745,7 @@ class Book {
     }
     this.subheading("Todos los gastos");
     for (const e of l.items) {
-      d.setFont("helvetica", "normal");
+      this.font("normal");
       d.setFontSize(9);
       const title=d.splitTextToSize(latin(e.title),74);
       const who=d.splitTextToSize(latin(`pagó ${e.paid_by}, entre ${e.people}`),52);
@@ -764,7 +757,7 @@ class Book {
       d.text(title, M + 22, this.y + 3.8);
       this.ink(C.muted);
       d.text(who, M + 100, this.y + 3.8);
-      d.setFont("helvetica", "bold");
+      this.font("bold");
       this.ink(C.ink);
       d.text(latin(money.format(e.amount)), W - M, this.y + 3.8, { align: "right" });
       this.stroke("#e6ebf2");
@@ -773,130 +766,98 @@ class Book {
     }
   }
 
-  chapter(c) {
-    this.context = c.number ? `Día ${c.number} · ${c.title}` : c.title;
-    this.page(this.context, true);
-    this.dayPages.set(c.day,this.pageNumber);
-    this.y = 0;
-    this.fill(P[((c.number||1)-1)%P.length]);
-    this.doc.rect(0, 0, W, 31, "F");
-    this.doc.setFont("helvetica", "bold");
-    this.doc.setFontSize(9);
-    this.ink(C.brand);
-    this.doc.text(c.number ? `DÍA ${c.number}` : "FOTOS", M, 10.5);
-    this.doc.setFontSize(17);
-    this.ink(C.ink);
-    this.doc.text(latin(c.title), M, 19.5);
-    if (c.city) {
-      this.doc.setFont("helvetica", "normal");
-      this.doc.setFontSize(9.5);
-      this.ink(C.brand);
-      this.tag(c.city,M,26.5,10,C.brand,"left",c.weather ? 68 : CW);
-    }
-    if (c.weather?.tmax != null) {
-      const [emoji, label] = describeWeather(c.weather.code);
-      const text = latin(`${formatTemp(c.weather.tmax)} / ${formatTemp(c.weather.tmin)}  ·  ${label}${c.weather.kind === "typical" ? " (media de 5 años)" : ""}`);
-      this.doc.setFont("helvetica", "normal");
-      this.doc.setFontSize(9);
-      this.ink(C.ink);
-      this.doc.text(text, W - M, 26, { align: "right" });
-      this.doc.addImage(emojiPng(emoji), "PNG", W - M - this.doc.getTextWidth(text) - 7.5, 21.6, 5.6, 5.6);
-    }
-    const facts = [`${c.activities.length} ${c.activities.length === 1 ? "actividad" : "actividades"}`, c.km ? `${formatKm(c.km)}${c.route?.road ? "" : " en línea recta"}` : "", c.cost ? money.format(c.cost)+" previstos" : ""].filter(Boolean);
-    this.doc.setFont("helvetica", "normal");
-    this.doc.setFontSize(9);
-    this.doc.text(latin(facts.join("  ·  ")), W - M, 10.5, { align: "right" });
-    this.y = 37;
-    const map = this.maps.get(`day:${c.day}`);
-    if (map && c.activities.length>1) {
-      const top=this.y;
-      const mapW=116, mapH=mapW*520/900;
-      this.doc.addImage(map,"JPEG",W-M-mapW,top,mapW,mapH,undefined,"FAST");
-      this.tag("LA JORNADA", M, top+5, 9, C.brand);
-      this.y+=10;
-      this.text(c.summary, {size:10, w:CW-mapW-6, color:C.muted});
-      this.y=Math.max(this.y,top+mapH)+5;
-    } else {
-      if (c.summary) this.text(c.summary, {size:10,color:C.muted,gap:3});
-      if (map) this.mapPicture(`day:${c.day}`);
-    }
-    const recap=this.album.recaps.find((r)=>r.day===c.day);
-    if (recap) this.memory(recap);
-    for (const a of c.activities) this.entry(a, c.color);
-    this.wikiBlock(this.wiki.get(c.day));
-    for (const group of groupPhotos(c.loosePhotos, [])) {
-      this.need(60);
-      this.subheading("Fotos del día · "+group.label);
-      this.photoGrid(group.photos, { cols: 3, boxH: 40 });
-    }
+  // Un día: cabecera con el mapa (o una foto) y, después, láminas con sus planes y sus fotos.
+  async chapter(c) {
+    this.dayPages.set(c.day, this.pageNumber + 1);
+    const map = this.maps.get(`day:${c.day}`), loose = c.loosePhotos.filter((p) => this.images.has(p.id));
+    const hero = !map && loose.length ? [...loose].sort((a, b) => love(b) - love(a))[0] : null;
+    const picture = map ? await mapPicture(map) : null;
+    const big = (c.number ? `DÍA ${c.number}` : c.phaseName || "FOTOS").toUpperCase(), size = Math.min(46, (46 * 118) / this.width(big, "title", 46)), summary = this.lines([{ text: c.summary || "", size: 10 }], 62);
+    const recap = this.album.recaps.find((r) => r.day === c.day), wiki = this.wiki.get(c.day);
+    const pass = c.milestones.length > 0 && !c.activities.length && !loose.length && !recap && !wiki?.length;
+    const withPicture = !pass && (picture || hero), height = pass ? 262 : withPicture ? 132 : c.summary ? 76 : 50;
+    const opener = {
+      height,
+      photos: hero ? [hero] : [],
+      draw: (art, bitmaps) => {
+        const { g, r, t } = art, flip = (c.number || 0) % 2 === 0;
+        const w = this.width(big, "title", size);
+        arte.wash(g, 13, 11, Math.max(w, 90) + 6, 36, art.name, 0.42);
+        arte.marker(g, 15, 28, w, t.dark ? "#c78bd6" : t.b, r);
+        art.busy.push({ x0: 6, y0: 6, x1: 138, y1: 48 });
+        art.ops.push(() => {
+          this.spin(big, 15, 21.5, 0, { style: "title", size, color: t.title, align: "left" });
+          this.spin(c.phaseText ? `${c.title}, ${c.phaseText}` : c.title, 16, 36.5, -1, { size: 23, color: t.ink, align: "left", width: 118 });
+          if (c.city) this.spin(c.city, 16, 45, 0, { style: "bold", size: 11, color: t.ink, align: "left", width: 118 });
+        });
+        if (c.day) {
+          const day = new Date(utc(c.day));
+          arte.postmark(g, 177, 26, 14, c.city || this.album.trip.name, [String(day.getUTCDate()), monthShort.format(day)], t.dark ? "#ffe29a" : t.title, r(-16, 10));
+          art.busy.push({ x0: 160, y0: 8, x1: 208, y1: 42 });
+        }
+        if (c.weather?.tmax != null) {
+          const [emoji] = describeWeather(c.weather.code);
+          arte.sticker(g, emoji, 147, 23, 17, r(-8, 8));
+          art.busy.push({ x0: 134, y0: 10, x1: 161, y1: 42 });
+          art.ops.push(() => this.spin(`${formatTemp(c.weather.tmax)} / ${formatTemp(c.weather.tmin)}`, 147, 37, 0, { size: 15, color: t.ink }));
+        }
+        if (pass) return boardingPasses(this, art, c);
+        const image = picture ?? bitmaps.get(hero?.id);
+        if (image) {
+          const iw = picture ? 116 : 108, ih = picture ? 60 : 62;
+          const spec = { x: flip ? 74 : 137, y: 87, w: iw - 6, h: ih, turn: flip ? -2.4 : 2.4, shape: picture ? r.pick(["stamp", "torn", "polaroid"]) : "polaroid", seed: c.day };
+          const foot = arte.framed(g, image, spec), a = (spec.turn * Math.PI) / 180;
+          arte.tape(g, spec.x + Math.sin(a) * (ih / 2 + 3), spec.y - Math.cos(a) * (ih / 2 + 3), 28, spec.turn + 4, arte.blend(t.c, "#ffffff", 0.1), r);
+          art.busy.push({ photo: true, x0: spec.x - iw / 2, y0: 52, x1: spec.x + iw / 2, y1: 124 + foot / 3 });
+          if (hero) this.caption(art, hero, spec, (dx, dy) => [spec.x + Math.cos(a) * dx - Math.sin(a) * dy, spec.y + Math.sin(a) * dx + Math.cos(a) * dy], true);
+          else if (foot > 10) art.ops.push(() => this.spin("la jornada, en el mapa", spec.x - Math.sin(a) * 36, spec.y + 36.5, spec.turn, { size: 16, color: C.ink }));
+        }
+        if (summary.length) {
+          const rows = withPicture ? summary : this.lines([{ text: c.summary, size: 10 }], 160), h = this.height(rows);
+          this.card(art, rows, { x: !withPicture ? 16 : flip ? 136 : 9, y: withPicture ? 88 - h / 2 : 52, w: withPicture ? 66 : 176, h }, { kind: withPicture ? "sticky" : "torn" });
+        }
+      },
+    };
+    if (withPicture && summary.length) summary.splice(0, summary.length, ...this.lines([{ text: c.summary, size: 9.6 }], 53));
+    const pieces = c.activities.map((a) => this.activityPiece(a));
+    if (!pass) pieces.unshift(...c.milestones.map((p) => ({
+      photos: [], emoji: p.emoji, kind: "torn", hint: { text: "vuelo", category: "transporte" },
+      parts: [
+        { text: p.dir === "in" ? "Punto clave: llegada" : "Punto clave: partida", style: "bold", size: 8.5, color: C.brand, gap: 0.8 },
+        { text: p.title, style: "title", size: 19, gap: 1 },
+        p.route && { text: p.route, style: "hand", size: 17, gap: 1 },
+        p.time && { text: p.time.slice(0, 5), size: 9, color: C.muted },
+        p.notes && { text: p.notes, size: 10 },
+      ].filter(Boolean),
+    })));
+    if (recap) pieces.push(this.memoryPiece(recap));
+    if (wiki?.length) pieces.push({
+      photos: [], emoji: "🔎", kind: "sticky", hint: {},
+      parts: [
+        { text: "¿Sabías que cerca de acá...?", style: "hand", size: 18, color: "#c0446a" },
+        ...wiki.flatMap((item) => [{ text: item.title, style: "bold", size: 10, url: item.url, gap: 0.4 }, { text: item.extract, size: 9, gap: 2.6 }]),
+        { text: "Texto de Wikipedia, licencia CC BY-SA 4.0.", size: 7, color: "#6b7285" },
+      ],
+    });
+    await this.compose(pieces, { seed: c.day || "fotos", opener, loose: loose.filter((p) => p !== hero), hint: { day: c.day, text: c.city } });
   }
 
-  entry(a, color) {
-    const d = this.doc;
-    const x0 = M + 11;
-    const w = CW - 11;
-    const firstRow = a.photos.length ? 50 : 0;
-    d.setFont("helvetica", "bold");
-    d.setFontSize(11.5);
-    const titleH=d.splitTextToSize(latin(a.title),w).length*6;
-    d.setFont("helvetica", "normal");
-    d.setFontSize(9.5);
-    const noteH=a.notes ? d.splitTextToSize(latin(a.notes),w).length*4.8 : 0;
-    this.need(Math.min(165,16+titleH+noteH+firstRow));
-    const top = this.y;
-    // insignia: número del lugar en el mapa, o el icono del tipo
-    if (a.order) {
-      this.fill(color);
-      d.circle(M + 4, top + 4.6, 4, "F");
-      d.setFont("helvetica", "bold");
-      d.setFontSize(9.5);
-      this.ink(C.white);
-      d.text(String(a.order), M + 4, top + 5.9, { align: "center" });
-    } else {
-      this.fill(C.soft);
-      d.circle(M + 4, top + 4.6, 4, "F");
-      d.addImage(emojiPng(a.cat.emoji), "PNG", M + 1.6, top + 2.2, 4.8, 4.8);
-    }
-    this.text(a.title, { x: x0, w, size: 11.5, style: "bold", gap: 0.3 });
+  activityPiece(a) {
+    const time = a.start_time?.slice(0, 5) ?? "";
     const parts = [
-      a.start_time ? a.start_time.slice(0, 5) : "",
-      a.place ? (hasCoords(a) ? { text: a.place, url: mapsUrl(a) } : a.place) : "",
-      a.cost != null ? money.format(a.cost) : "",
-      a.rating ? { stars: a.rating } : "",
-      a.created_by_name ? `por ${a.created_by_name}` : "",
-    ].filter(Boolean);
-    if (parts.length) this.meta(parts, { x: x0, w });
-    if (a.notes) this.text(a.notes, { x: x0, w, size: 9.5, color: "#334155", gap: 1.2 });
-    if (a.photos.length && this.y+50>LIMIT) {
-      this.page();
-      this.text(a.title, {x:x0,w,size:10,style:"bold"});
-    }
-    this.photoGrid(a.photos, {x:x0,w,cols:3,boxH:36});
-    // Un PDF no reproduce audio: se deja constancia de las notas de voz (están en el álbum de la web).
-    for (const n of a.audios ?? []) this.text(`Nota de voz de ${n.created_by_name || "alguien"} (${Math.floor(n.seconds / 60)}:${String(n.seconds % 60).padStart(2, "0")})`, { x: x0, w, size: 8.6, style: "italic", color: C.muted, gap: 1.4 });
-    if (this.opts.comments) {
-      for (const c of a.comments) {
+      { text: a.title, style: "title", size: 15, gap: 1 },
+      a.place && a.place !== a.title && { text: a.place, style: "bold", size: 9.5, color: C.brand, gap: 0.6, url: hasCoords(a) ? mapsUrl(a) : "" },
+      { text: [time, a.cost != null ? (Number(a.cost) ? money.format(a.cost) : "gratis") : "", a.created_by_name ? `idea de ${a.created_by_name}` : ""].filter(Boolean).join("  ·  "), size: 9, color: C.muted, gap: 1 },
+      a.rating && { stars: a.rating },
+      a.notes && { text: a.notes, size: 10, gap: 1.6 },
+      // Un PDF no reproduce audio: se deja constancia de las notas de voz (están en el álbum de la web).
+      ...(a.audios ?? []).map((n) => ({ text: `Nota de voz de ${n.created_by_name || "alguien"} (${Math.floor(n.seconds / 60)}:${String(n.seconds % 60).padStart(2, "0")})`, size: 8.8, color: C.muted })),
+      ...(this.opts.comments ? a.comments : []).map((c) => {
         const label = c.body || (c.attached_audio ? "(nota de voz)" : c.attached_photo ? "(foto)" : "");
-        if (label) this.quote({ ...c, body: label }, { x: x0, w, color });
-      }
-    }
-    const added = safeFormat(fullDate, a.created_at);
-    const details = [hasCoords(a) ? coords(a) : "", added ? `añadido el ${added}` : ""].filter(Boolean).join("  ·  ");
-    this.text(details, { x: x0, w, size: 7.2, color: "#8a98ad", gap: 4.5 });
-  }
-
-  wikiBlock(items) {
-    if (!items?.length) return;
-    this.y += 2;
-    this.subheading("Cerca de aquí · Wikipedia");
-    for (const item of items) {
-      this.need(15);
-      const top = this.y;
-      this.text(item.title, { size: 9.5, style: "bold", color: C.brand, gap: 0.2 });
-      this.doc.link(M, top, CW, 5, { url: item.url });
-      this.text(item.extract, { size: 8.6, color: "#475569", gap: 2.4 });
-    }
-    this.text("Texto de Wikipedia, licencia CC BY-SA 4.0.", { size: 7, color: "#8a98ad", gap: 3 });
+        return label && { text: `“${latin(label)}” — ${c.created_by_name || "Alguien"}`, style: "hand", size: 14.5, gap: 1.2 };
+      }),
+    ].filter((p) => p && (p.stars || latin(p.text)));
+    return { parts, photos: a.photos, badge: a.order, emoji: a.cat.emoji, hint: { text: [a.title, a.place, a.notes].join(" "), category: a.category, hour: time ? Number(time.slice(0, 2)) : null } };
   }
 
   expenses() {
@@ -912,7 +873,7 @@ class Book {
         this.need(8);
         const d = this.doc;
         if (r.emoji) d.addImage(emojiPng(r.emoji), "PNG", M, this.y, 4.6, 4.6);
-        d.setFont("helvetica", "normal");
+        this.font("normal");
         d.setFontSize(9.5);
         this.ink(C.ink);
         d.text(latin(r.label), M + (r.emoji ? 6.4 : 0), this.y + 3.5);
@@ -923,7 +884,7 @@ class Book {
         this.fill(BARS[rows.indexOf(r)%BARS.length]);
         d.roundedRect(bx, this.y + 0.4, Math.max(3, (r.total / max) * bw), 4, 2, 2, "F");
         this.ink(C.ink);
-        d.setFont("helvetica", "bold");
+        this.font("bold");
         d.text(latin(money.format(r.total)), W - M, this.y + 3.5, { align: "right" });
         this.y += 7.4;
       }
@@ -937,11 +898,11 @@ class Book {
     this.subheading("Los planes más caros");
     e.top.forEach((a, i) => {
       this.need(6.5);
-      this.doc.setFont("helvetica", "normal");
+      this.font("normal");
       this.doc.setFontSize(10);
       this.ink(C.ink);
       this.tag(`${i+1}. ${a.title}`, M, this.y+3.6,10,C.ink,"left",CW-37,"normal");
-      this.doc.setFont("helvetica", "bold");
+      this.font("bold");
       this.doc.text(latin(money.format(a.cost)), W - M, this.y + 3.6, { align: "right" });
       this.stroke(C.line);
       this.doc.line(M, this.y + 5.4, W - M, this.y + 5.4);
@@ -949,61 +910,43 @@ class Book {
     });
   }
 
-  food() {
+  // La mesa puesta: cada sitio es un plato con su foto.
+  async food() {
     const { food } = this.album;
     if (!food.length) return;
-    this.context = "Dónde comimos";
-    this.page("");
-    this.heading("Dónde comimos", { size: 22 });
-    const rated=food.filter((f)=>f.rating);
-    const total=food.reduce((a,f)=>a+Number(f.cost||0),0);
-    const facts = [[food.length,"Paradas"], [rated.length ? (rated.reduce((a,f)=>a+f.rating,0)/rated.length).toFixed(1).replace(".",",")+" / 5" : "–","Valoración media"], [total ? money.format(total) : "–","Costo previsto"]];
-    facts.forEach(([value,label],i)=>{
-      const x=M+i*62;
-      this.fill(P[(i+1)%P.length]);
-      this.doc.roundedRect(x,this.y,58,25,3,3,"F");
-      this.tag(value,x+5,this.y+11,15);
-      this.tag(label,x+5,this.y+19,9,C.muted);
-    });
-    this.y+=33;
-    this.subheading("Por valoración");
-    food.forEach((f, i) => {
-      const d = this.doc;
-      const photo = f.photos.find((p) => this.images.get(p.id));
-      const rowH = photo ? 52 : 23;
-      this.need(rowH + 3);
-      const top = this.y;
-      this.fill(C.soft);
-      d.circle(M + 4, top + 4.4, 4, "F");
-      d.setFont("helvetica", "bold");
-      d.setFontSize(10);
-      this.ink(C.brand);
-      d.text(String(i + 1), M + 4, top + 5.7, { align: "center" });
-      const textX = M + 11;
-      const textW = photo ? CW - 11 - 72 : CW - 11;
-      this.y = top;
-      this.text(f.title, { x: textX, w: textW, size: 11.5, style: "bold", gap: 0.3 });
-      const parts = [f.dayTitle, f.place && f.place !== f.title ? f.place : "", f.cost != null ? money.format(f.cost) : "", f.rating ? { stars: f.rating } : ""].filter(Boolean);
-      this.meta(parts, { x: textX, w: textW });
-      if (photo?.caption) this.text(photo.caption.slice(0,140),{x:textX,w:textW,size:9,style:"italic"});
-      if (photo) {
-        const img = this.images.get(photo.id);
-        const scale = Math.min(66 / img.w, 46 / img.h);
-        d.addImage(img.data, "JPEG", W - M - 66 + (66 - img.w * scale) / 2, top + (46 - img.h * scale) / 2, img.w * scale, img.h * scale, undefined, "FAST");
-      }
-      this.y = Math.max(this.y+3,top + rowH);
-      this.stroke(C.line);
-      d.line(M, this.y - 1.5, W - M, this.y - 1.5);
-    });
+    const rated = food.filter((f) => f.rating), total = food.reduce((a, f) => a + Number(f.cost || 0), 0);
+    const line = [`${food.length} ${food.length === 1 ? "parada" : "paradas"}`, rated.length ? `${(rated.reduce((a, f) => a + f.rating, 0) / rated.length).toFixed(1).replace(".", ",")} de 5 de media` : "", total ? `${money.format(total)} previstos` : ""].filter(Boolean).join("  ·  ");
+    for (let i = 0; i < food.length; ) {
+      const n = Math.min(i ? 4 : 3, food.length - i), group = food.slice(i, i + n), top = i ? 15 : 52;
+      const art = this.start({ theme: i % 7 === 0 || i % 7 === 3 ? "comida" : undefined, seed: `mesa${i}`, hint: {} }), { g, r, t } = art;
+      const photos = group.map((f) => f.photos.find((p) => this.images.has(p.id))), bitmaps = await this.decode(photos.filter(Boolean));
+      if (!i) this.banner("Dónde comimos", line).draw(art);
+      const step = Math.min(78, (BOTTOM_MESA - top) / n);
+      group.forEach((f, k) => {
+        const left = (i + k) % 2 === 0, rad = Math.min(33, step / 2 - 3), y = top + step * (k + 0.5), x = left ? 14 + rad : W - 14 - rad;
+        const image = photos[k] && bitmaps.get(photos[k].id);
+        arte.plate(g, image, x, y, rad, t.dark ? "#8a5fd0" : t.a);
+        if (!image) arte.sticker(g, r.pick(["🍽️", "🍝", "🥘", "🍔", "🌮", "🍦"]), x, y, rad * 0.95, r(-10, 10));
+        art.busy.push({ x0: x - rad, y0: y - rad, x1: x + rad, y1: y + rad });
+        const rows = this.lines([
+          { text: f.title, style: "title", size: 16, gap: 1 },
+          { text: [f.dayTitle, f.place && f.place !== f.title ? f.place : "", f.cost != null ? money.format(f.cost) : ""].filter(Boolean).join("  ·  "), size: 9.5, color: C.muted },
+          ...(f.rating ? [{ stars: f.rating }] : []),
+          ...(photos[k]?.caption ? [{ text: photos[k].caption.slice(0, 140), style: "hand", size: 14 }] : []),
+        ], 88);
+        const h = this.height(rows), w = 102;
+        this.card(art, rows, { x: left ? x + rad + 5 : x - rad - 5 - w, y: y - h / 2, w, h }, { badge: i + k + 1 });
+      });
+      this.finish(art, { stickers: 6, whisper: true });
+      for (const b of bitmaps.values()) b.close?.();
+      i += n;
+    }
   }
 
-  orphans() {
-    if (!this.album.orphans.length) return;
-    this.context = "Más recuerdos";
-    this.page("");
-    this.heading("Más recuerdos", { size: 22 });
-    this.text("Fotos que no se pudieron situar en un día o en un lugar del itinerario.", { size: 10, color: C.muted, gap: 4 });
-    this.photoGrid(this.album.orphans, { cols: 3, boxH: 42 });
+  async orphans() {
+    const photos = this.album.orphans.filter((p) => this.images.has(p.id));
+    if (!photos.length) return;
+    await this.compose([], { seed: "sueltas", loose: photos, opener: this.banner("Más recuerdos", "fotos que no supimos dónde poner, pero que tenían que estar") });
   }
 
   // Tablas con los metadatos: lugares y fotos.
@@ -1023,10 +966,10 @@ class Book {
     };
     header();
     for (const [i,row] of rows.entries()) {
-      function font() {
-        d.setFont("helvetica", row[0]==="Total" ? "bold" : "normal");
+      const font = () => {
+        this.font(row[0]==="Total" ? "bold" : "normal");
         d.setFontSize(8.7);
-      }
+      };
       font();
       const cells=columns.map((col,k)=>d.splitTextToSize(latin(row[k]), col.w-3));
       const lines=Math.max(...cells.map((c)=>c.length),1);
@@ -1061,23 +1004,19 @@ class Book {
       d.setPage(link.page);
       d.link(M,link.y,CW,link.h,{pageNumber});
     }
+    for (const { day, page, x, y, w, h } of this.calendarLinks) {
+      if (!this.dayPages.has(day)) continue;
+      d.setPage(page);
+      d.link(x, y, w, h, { pageNumber: this.dayPages.get(day) });
+    }
     for (let i=2; i<=total; i++) {
       d.setPage(i);
-      const label = this.labels.get(i);
-      if (!label.banded) {
-        this.fill(label.accent);
-        d.rect(0,0,W,3,"F");
-        this.tag(label.section.toUpperCase(),M,11,8,C.brand);
-        if (label.text) this.tag(label.text,W-M,11,8,C.muted,"right",100);
-      }
-      this.stroke(C.line);
-      d.line(M,H-14,W-M,H-14);
-      this.tag(this.album.trip.name,M,H-8,8,C.muted,"left",75,"normal");
+      this.tag(this.album.trip.name,M,H-7.4,8,C.muted,"left",75,"normal");
       if (i>2) {
-        this.tag("Volver al índice",W/2,H-8,8.5,C.brand,"center");
-        d.link(W/2-20,H-14,40,13,{pageNumber:2});
+        this.tag("Volver al índice",W/2,H-7.4,8.5,C.brand,"center");
+        d.link(W/2-20,H-14,40,11,{pageNumber:2});
       }
-      this.tag(`${i} / ${total}`,W-M,H-8,8.5,C.ink,"right");
+      this.tag(`${i} / ${total}`,W-M,H-7.4,8.5,C.ink,"right");
     }
   }
 }
@@ -1087,7 +1026,8 @@ class Book {
 const unique = (list) => [...new Map(list.map((p) => [p.id, p])).values()];
 
 // Calidad de las fotos incrustadas: [lado máximo en px, calidad JPEG]. Con muchas fotos se baja un escalón.
-const QUALITY = { small: [700, 0.7], normal: [1000, 0.8], high: [1500, 0.86] };
+// El tercer valor son los puntos por pulgada de cada lámina.
+const QUALITY = { small: [700, 0.72, 115], normal: [1000, 0.82, 150], high: [1500, 0.88, 200] };
 function photoQuality(level, count) {
   const order = ["small", "normal", "high"];
   const index = Math.max(0, order.indexOf(level) - (count > 150 ? 1 : 0));
@@ -1179,13 +1119,13 @@ export async function exportAlbumPdf({ share = false, includeMemories = false, o
 
   // 3. fotos (reducidas para que el PDF no pese demasiado)
   const photos = unique([...album.cover, ...album.chapters.flatMap((c) => [...c.activities.flatMap((a) => a.photos), ...c.loosePhotos]), ...album.orphans]);
-  const [maxSide, quality] = photoQuality(opts.quality, photos.length);
+  const [maxSide, quality, dpi] = photoQuality(opts.quality, photos.length);
   const images = new Map();
   let failed = 0;
   for (const [i, photo] of photos.entries()) {
     onProgress(`Preparando las fotos… ${i + 1} de ${photos.length}`);
     try {
-      images.set(photo.id, await loadPhoto(photo, maxSide, { quality }));
+      images.set(photo.id, await loadPhoto(photo, maxSide, quality));
     } catch (err) {
       failed++;
       console.warn("Foto omitida en el PDF:", err.message || err);
@@ -1197,49 +1137,53 @@ export async function exportAlbumPdf({ share = false, includeMemories = false, o
   for (const g of album.games) {
     for (const url of (g.images ?? []).slice(0, 6)) {
       try {
-        gameImages.set(url, await loadPhoto(url, maxSide, { quality }));
+        gameImages.set(url, await loadPhoto(url, 600, quality, true));
       } catch {
         /* esa foto no sale en el PDF */
       }
     }
   }
 
-  // 4. portada con collage
-  const coverImages = [];
-  for (const photo of album.cover.slice(0, 5)) {
-    try {
-      const { canvas } = await loadPhoto(photo, 1100, { bitmap: true });
-      coverImages.push(canvas);
-    } catch {
-      /* se omite esa foto en el collage */
-    }
-  }
+  // 4. láminas
   onProgress("Montando el PDF…");
   await sleep(30); // deja respirar a la interfaz antes del trabajo pesado
 
-  const book = new Book(jsPDF, album, maps, images, { opts, wiki });
+  const book = new Book(jsPDF, await loadFonts(), album, maps, images, { opts, wiki, dpi });
   book.gameImages = gameImages;
-  book.cover(coverCanvas(coverImages));
-  book.page(""); // El índice se completa al conocer la página de inicio de cada sección.
-  book.section("El viaje en cifras", "Mapa, datos del grupo y momentos destacados", () => book.statsPage());
-  book.section("Día a día", "Comparación de jornadas, gastos y horarios de las fotos", () => book.daySummary());
-  book.section("Nuestro diario", "Planes, lugares y fotos en orden cronológico", () => {
-    for (const c of album.chapters) book.chapter(c);
-    book.otherNights();
-    book.orphans();
+  await book.cover();
+  book.doc.addPage(); // El índice se completa al conocer la página de inicio de cada sección.
+  await book.section("La cronología", "Llegadas, partidas y cuánto estuvo cada persona", "🛬", () => timelinePages(book));
+  await book.section("El calendario", "Mes a mes, con los puntos clave y una foto por día", "📅", () => calendarPages(book));
+  await book.section("El viaje en cifras", "Los números, el mapa y la foto del viaje", "🌈", () => book.statsPage());
+  await book.section("Día a día", "Comparación de jornadas, gastos y horarios de las fotos", "🗓️", () => book.daySummary());
+  const chapters = async (phase) => {
+    for (const [i, c] of album.chapters.entries()) {
+      if (c.phase !== phase) continue;
+      onProgress(`Decorando las páginas… día ${i + 1} de ${album.chapters.length}`);
+      await sleep(0);
+      await book.chapter(c);
+    }
+  };
+  await book.section("Modo valija", "La previa: lo que pasó antes de despegar", "🧳", () => chapters("antes"));
+  await book.section("Nuestro diario", "Planes, lugares y fotos, día por día", "📖", () => chapters("viaje"));
+  await book.section("La yapa", "Lo que siguió después del viaje y otros recuerdos", "🎁", async () => {
+    await chapters("despues");
+    await book.otherNights();
+    await book.orphans();
   });
-  book.section("A la mesa", "Dónde comimos y qué nos gustó", () => book.food());
-  book.section("Las cuentas", "Costos previstos, gastos por categoría y saldos", () => {
+  await book.section("A la mesa", "Dónde comimos y qué nos gustó", "🍽️", () => book.food());
+  await book.section("Los viajeros", "El equipo, los premios y los juegos", "🏆", async () => {
+    await book.crew();
+    book.awards();
+    book.perPerson();
+    book.games();
+  });
+  await book.section("Las cuentas", "Costos previstos, gastos por categoría y saldos", "💸", () => {
     book.expenses();
     book.categories();
     book.ledger();
   });
-  book.section("Los viajeros", "Aportes, premios y juegos del grupo", () => {
-    book.perPerson();
-    book.awards();
-    book.games();
-  });
-  if (opts.appendix) book.section("Guía de consulta", "Lugares, coordenadas e índice de fotos", () => {
+  if (opts.appendix) await book.section("Guía de consulta", "Lugares, coordenadas e índice de fotos", "🧭", () => {
     const placeRows = album.placeIndex.map((s, i) => [String(i + 1), s.dayTitle, s.start_time?.slice(0, 5) ?? "", s.title, coords(s)]);
     book.table("Lugares y coordenadas", "Todos los lugares con ubicación, en orden cronológico.", [
       { title: "N.º", x: 0, w: 10 },
@@ -1257,6 +1201,7 @@ export async function exportAlbumPdf({ share = false, includeMemories = false, o
       { title: "LATITUD, LONGITUD", x: 136, w: 46 },
     ], photoRows, {join:placeRows.length>0});
   });
+  await book.section("Hasta la próxima", "Todas las fotos en un corazón", "💛", () => book.farewell());
   book.contentsPage();
   book.chrome();
 

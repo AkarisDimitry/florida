@@ -465,6 +465,29 @@ body.chat-keyboard .kp-chips { display:none; }
 .fiesta-fx.is-disco { animation: fiesta-disco 0.8s linear 4; }
 @keyframes fiesta-disco { 0%, 100% { background: rgba(124, 85, 255, 0.16); } 33% { background: rgba(255, 54, 184, 0.16); } 66% { background: rgba(4, 223, 253, 0.16); } }
 
+.fiesta-fx.is-night { background: linear-gradient(rgba(12, 18, 58, 0.72), rgba(48, 32, 92, 0.5)); }
+.fiesta-fx .fiesta-star { color: #fff6c9; }
+.fiesta-fx .fiesta-comet { height: 4px; border-radius: 4px; background: linear-gradient(90deg, #fff, rgba(255, 236, 150, 0.9) 25%, transparent); box-shadow: 0 0 14px rgba(255, 244, 190, 0.8); }
+.fiesta-fx .fiesta-bubble { border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.75); background: radial-gradient(circle at 30% 26%, rgba(255, 255, 255, 0.95) 0 9%, transparent 10%), radial-gradient(circle at 68% 74%, rgba(255, 150, 220, 0.4), transparent 45%), radial-gradient(circle, rgba(130, 220, 255, 0.1) 55%, rgba(120, 190, 255, 0.45)); }
+.fiesta-fx .fiesta-rainbow { border-radius: 50%; background: radial-gradient(circle closest-side, transparent 54%, #8b5cf6 55% 61%, #3b82f6 62% 68%, #22c55e 69% 75%, #facc15 76% 82%, #fb923c 83% 89%, #ef4444 90% 97%, transparent 98%); clip-path: inset(0 0 50% 0); opacity: 0.9; }
+.fiesta-fx .fiesta-number { width: 100px; text-align: center; font-weight: 900; color: #fff; text-shadow: 0 6px 30px rgba(0, 0, 0, 0.45), 0 0 4px #b45309; }
+.fiesta-fx .fiesta-wave { border-radius: 50%; border: 10px solid #ffd54a; box-shadow: 0 0 30px #ff9f1c; }
+.fiesta-fx .fiesta-caption { width: 100%; text-align: center; font-weight: 900; color: #fff; text-shadow: 0 2px 14px #000, 0 0 3px #000; }
+.fiesta-fx .fiesta-flash { background: #fff; }
+.fiesta-fx .celebra-letter { font-weight: 900; color: #0ea5b7; text-shadow: 0 2px 0 #fff, 0 4px 14px rgba(0, 0, 0, 0.35); }
+.fiesta-five { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; width: 100%; padding: 10px 16px; border: 0; border-radius: 18px; text-align: left; color: #3b1d00; background: linear-gradient(120deg, #ffd65c, #ff9f6b); font: inherit; cursor: pointer; }
+.fiesta-five span { grid-row: span 2; font-size: 2.2rem; }
+.fiesta-five:active { transform: scale(0.98); }
+
+/* Celebraciones: la misma medalla para todas; cambian el color, el emoji y la animación de alrededor. */
+.celebra { position: fixed; z-index: 2001; top: calc(env(safe-area-inset-top, 0px) + 74px); left: 50%; transform: translate(-50%, 0); display: grid; justify-items: center; gap: 2px; width: min(330px, calc(100vw - 32px)); padding: 58px 18px 16px; border-radius: 26px; text-align: center; color: #1f2937; background: linear-gradient(180deg, var(--r), #fff 62%); border: 3px solid var(--c); box-shadow: 0 16px 44px rgba(0, 0, 0, 0.3); cursor: pointer; }
+.celebra-medal { position: absolute; top: -40px; display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; font-size: 2.3rem; background: #fff; border: 5px solid var(--c); box-shadow: 0 0 0 5px var(--r), 0 8px 18px rgba(0, 0, 0, 0.24); }
+.celebra-medal::before, .celebra-medal::after { content: ""; position: absolute; z-index: -1; top: 54px; width: 22px; height: 34px; background: var(--c); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); }
+.celebra-medal::before { left: -2px; transform: rotate(24deg); }
+.celebra-medal::after { right: -2px; transform: rotate(-24deg); }
+.celebra strong { font-size: 1.16rem; line-height: 1.2; }
+.celebra-line { font-size: 0.9rem; color: #4b5563; overflow-wrap: anywhere; }
+
 /* ---------- vídeos (reels, shorts) ---------- */
 .video-card { position: relative; display: grid; place-items: center; width: min(240px, 62vw); aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 0; border-radius: 14px; cursor: pointer; color: #fff; background: #111827; }
 .video-card.tall { width: min(170px, 46vw); aspect-ratio: 9 / 16; }

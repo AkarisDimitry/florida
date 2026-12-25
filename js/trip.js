@@ -4,8 +4,16 @@ import { state, ctx } from "./state.js";
 import { hasCoords, utc, dayColor, groupBy, todayIso } from "./util.js";
 import { distanceKm, pathKm, cachedRoute, fetchRoadRoute } from "./geo.js";
 import { describeBattery } from "./bateria.js";
+import { tripRange, dayInfo } from "./hitos.js";
 
 const { trip } = config;
+
+// Las fechas de config.js son el punto de partida; con puntos clave (hitos.js) mandan la primera llegada y la última partida.
+// Se cambian en el propio objeto porque toda la app lo lee de ahí.
+const base = { start: trip.start, end: trip.end };
+export const syncTripDates = () => Object.assign(trip, tripRange(state.activities, base));
+export const infoOfDay = (day) => dayInfo(day, trip);
+export const tripDays = () => allDays().filter((day) => infoOfDay(day).phase === "viaje");
 
 export function allDays() {
   const days = new Set(state.activities.map((a) => a.day));

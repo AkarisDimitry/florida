@@ -10,7 +10,7 @@ import { localChat } from "./chat-local.js";
 import { toolsHtml, searchChat, messageOptions, openPanel } from "./chat-panel.js";
 import { currentPosition } from "./geo.js";
 import { icon } from "./icons.js";
-import { $, esc, toast, hasCoords, fmtStamp, fmtStampWallClock } from "./util.js";
+import { $, esc, toast, hideToast, hasCoords, fmtStamp, fmtStampWallClock } from "./util.js";
 import { nearest } from "./geo.js";
 import { photoTime } from "./trip.js";
 import { getName } from "./store.js";
@@ -18,6 +18,7 @@ import { hueOf } from "./ledger.js";
 import { prepareImage } from "./images.js";
 import { batchLocator } from "./fotoloc.js";
 import * as fiesta from "./chat-fiesta.js";
+import { fiveMatcher, listenShakes, ignoreShakes } from "./chat-choca.js";
 import { videoOf, parseVideo, videoCard, playerHtml } from "./chat-videos.js";
 import { showExtra } from "./chat-live.js";
 import { todayChallenge } from "./ideas.js";
@@ -353,6 +354,7 @@ function subscribe() {
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chat_messages" }, (e) => current(local) && updateMessage(e.new))
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "chat_messages" }, (e) => current(local) && onDeleted(e.old?.id))
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_acks" }, (e) => current(local) && onAck(e.new))
+      .on("broadcast", { event: "choca" }, (e) => current(local) && S.visible && !document.hidden && five.receive(e.payload))
       .subscribe();
   } catch (err) {
     console.warn("Chat en directo:", err.message || err);
@@ -377,6 +379,11 @@ function unsubscribe() {
   S.channel = null;
 }
 
+// Para las celebraciones: lo cargado del chat (null si todavía no llegó) y los mensajes según entran.
+const messageWatchers = new Set();
+export const onChatMessage = (fn) => messageWatchers.add(fn);
+export const chatMessages = () => (S.started && !S.loading ? S.messages : null);
+
 function onMessage(m, { silent = false } = {}) {
   if (!current(S.local) || !m?.id || !insertMessage(m)) return;
   cacheRecent();
@@ -394,6 +401,7 @@ function onMessage(m, { silent = false } = {}) {
     S.dirty = true;
     if (!silent) paintBadge();
   }
+  if (!silent) for (const fn of messageWatchers) fn(m);
   if (!mine && !silent && m.kind === "texto" && Date.now() - Date.parse(m.created_at) < 30_000) receiveFun(m);
   if (!mine && m.kind === "alerta" && (!m.to_users || m.to_users.includes(me()))) receiveAlert(m);
 }
@@ -713,7 +721,7 @@ function textHtml(m) {
       ${mine ? "" : `<strong class="cwho" style="--h:${hueOf(m.name)}">${esc(m.name)}</strong>`}
       ${quoteHtml(m)}
       ${attachmentHtml(m)}
-      ${fun ? fiesta.cardHtml(fun, m, getName()) : ""}
+      ${fun ? fiesta.cardHtml(fun, m, getName(), mine) : ""}
       ${video ? videoCard(video) : ""}
       ${body ? `<p${short ? ' class="chat-emoji-message" data-chat="burst"' : ""}>${mentionText(body,linkify)}</p>` : ""}
       ${confirmed(m) && suggestsPlan(m) ? `<button type="button" class="trip-plan" data-chat="plan-message" data-id="${esc(m.id)}">${icon("calendarPlus",15)} <span>${linkedPlan(m)?"Ver plan":"Crear plan"}</span></button>` : ""}
@@ -1243,6 +1251,7 @@ const playFun = (item) => fiesta.playInteraction(item, { myName: getName(), shak
 function receiveFun(m) {
   const item = fiesta.interaction(m.body);
   if (!fiesta.plays(item)) return;
+  if (item.type === "five" && five.recent()) return markFx(m.id); // ya se vio al chocar
   if (S.visible && !document.hidden) {
     markFx(m.id);
     playFun(item);
@@ -1262,11 +1271,11 @@ function playMissed(unseen) {
 }
 
 // Un mensaje de texto hecho por la app: entra en la misma cola que los escritos, así también sale sin señal.
-function postText(body) {
+function postText(body, { force = false } = {}) {
   const local = S.local;
   if (!current(local)) return false;
   if (!getName()) return toast("Pon tu nombre en tu perfil para escribir en el chat."), false;
-  if (Date.now() - (S.lastFun || 0) < 3000) return toast("Espera un momento antes de mandar otro."), false;
+  if (!force && Date.now() - (S.lastFun || 0) < 3000) return toast("Espera un momento antes de mandar otro."), false;
   const m = { id: crypto.randomUUID(), user_id: me(), name: getName(), kind: "texto", body: body.slice(0, 1000), to_users: null, attached_photo: null, attached_audio: null, reply_to: null, created_at: new Date().toISOString(), _queued: true };
   if (!local.enqueue(m)) return toast("No hay espacio para guardar el envío."), false;
   S.lastFun = Date.now();
@@ -1275,7 +1284,7 @@ function postText(body) {
   const item = fiesta.interaction(m.body);
   if (fiesta.plays(item)) {
     markFx(m.id);
-    playFun(item);
+    if (!(item.type === "five" && five.recent())) playFun(item);
   }
   flushQueue();
   return true;
@@ -1296,6 +1305,45 @@ function sendFun(action, id) {
     : action === "fx-countdown" ? fiesta.countdownBody(Number(id), label)
     : fiesta.photoCallBody(todayChallenge());
   if (postText(body)) panel.close();
+}
+
+// ---------- choca esos cinco ----------
+
+let invited = 0;
+const five = fiveMatcher({
+  me,
+  nameOf: (id) => others().find(([who]) => who === id)?.[1],
+  send: (payload) => S.channel?.state === "joined" && S.channel.send({ type: "broadcast", event: "choca", payload }).catch?.(() => {}),
+  onMatch: ({ name, poster }) => {
+    hideToast();
+    fiesta.playFive(`${getName()} y ${name}`);
+    if (poster) postText(fiesta.fiveBody(getName(), name), { force: true });
+  },
+  onAlone: () => {
+    navigator.vibrate?.(40);
+    toast("🖐️ Mano arriba… que alguien más agite el móvil", 2600);
+  },
+  onInvite: (name) => {
+    if (Date.now() - invited < 20_000) return;
+    invited = Date.now();
+    navigator.vibrate?.(60);
+    toast(`🖐️ ${name} quiere chocar los cinco: ¡agita el móvil!`, 4000);
+  },
+});
+const onShake = () => S.visible && !document.hidden && !offline() && !document.querySelector("dialog[open]") && five.shake();
+
+async function askFive() {
+  // El permiso del sensor (iPhone) hay que pedirlo aquí, dentro del toque.
+  const ready = await listenShakes(onShake);
+  if (ready) S.local?.write("choca", true);
+  if (!postText(fiesta.fiveAskBody())) return;
+  q("#chat-panel").close();
+  toast(ready ? "🖐️ ¡Mano arriba! Agiten el móvil los dos a la vez." : "🖐️ ¡Mano arriba! Este móvil no deja agitar: que te choquen con el botón.", 5000);
+}
+function joinFive(id) {
+  const m = S.messages.find((x) => x.id === id);
+  listenShakes(onShake);
+  if (m) postText(fiesta.fiveBody(m.name || "Alguien", getName()));
 }
 
 function openFun() {
@@ -1802,6 +1850,10 @@ async function onClick(event) {
       return pasteReel();
     case "fx-send": case "fx-buzz": case "fx-throw": case "fx-die": case "fx-coin": case "fx-roulette": case "fx-countdown": case "fx-photo-call":
       return sendFun(chat, id);
+    case "fx-five":
+      return askFive();
+    case "fx-five-join":
+      return joinFive(id);
     case "fx-replay": {
       const item = fiesta.interaction(S.messages.find((m) => m.id === id)?.body);
       if (item) playFun(item);
@@ -2037,6 +2089,8 @@ function positionOnEntry() {
 export function enterChat() {
   if (S.visible) return;
   S.visible = true;
+  // Quien ya chocó alguna vez puede volver a hacerlo con solo agitar (en iPhone, tras tocar el botón otra vez).
+  if (S.local?.read("choca", false) && typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission !== "function") listenShakes(onShake);
   fitViewport();
   if (!S.started || !current(S.local)) paint();
   else {
@@ -2055,6 +2109,7 @@ export function enterChat() {
 export function leaveChat() {
   if (!S.visible) return;
   S.visible = false;
+  ignoreShakes();
   look?.leave();
   fiesta.stopScreen();
   journey?.interrupt();
