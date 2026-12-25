@@ -1310,7 +1310,12 @@ async function openCam() {
   q("#chat-input")?.blur();
   try {
     const { openCamera } = await import("./camara.js");
-    if (current(local) && S.visible) openCamera({ onUse: (photo) => current(local) && useShot(photo) });
+    if (current(local) && S.visible)
+      openCamera({
+        onUse: (photo) => current(local) && useShot(photo),
+        // Los vídeos necesitan «Viaje desde el chat» instalado; sin eso la cámara no ofrece el modo.
+        onVideo: tripChatReady() ? (clip) => journey.clip(clip) : null,
+      });
   } catch (err) {
     console.warn("Cámara:", err.message || err);
     choosePhoto(true);

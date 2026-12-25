@@ -34,6 +34,7 @@
   border:3px solid var(--surface); color:white; background:radial-gradient(circle at 25% 5%,#7ac1ce,#386692 55%,#4b357a); }
 button.round-video { cursor:pointer; align-content:center; gap:8px; }
 #chat-extra video.round-video { width:min(78vw,340px,53dvh); background:#102233; }
+#chat-extra video.round-video.clip { width:100%; height:auto; max-height:62dvh; aspect-ratio:auto; object-fit:contain; border-radius:16px; }
 .trip-player { display:flex; align-items:center; gap:10px; }
 .trip-player button { min-width:92px; padding-inline:9px; font-size:.83rem; }
 .trip-player input { flex:1; min-width:0; padding:0; accent-color:var(--accent); }

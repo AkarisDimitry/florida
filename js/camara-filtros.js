@@ -8,9 +8,15 @@ export const FILTERS = [
   ["vintage", "Vintage", [["sepia", 0.55], ["contrast", 0.9], ["brightness", 1.05]]],
   ["drama", "Drama", [["contrast", 1.35], ["saturate", 0.8]]],
   ["bn", "B y N", [["grayscale", 1], ["contrast", 1.12]]],
+  ["atardecer", "Atardecer", [["sepia", 0.4], ["saturate", 1.7], ["hue-rotate", -12]]],
+  ["pastel", "Pastel", [["brightness", 1.12], ["saturate", 0.75], ["contrast", 0.9]]],
+  ["pop", "Pop", [["saturate", 1.9], ["contrast", 1.22]]],
+  ["cine", "Cine", [["contrast", 1.18], ["saturate", 0.7], ["sepia", 0.18], ["brightness", 0.95]]],
 ];
 
-export const cssFilter = (id) => (FILTERS.find((f) => f[0] === id)?.[2] ?? []).map(([name, v]) => `${name}(${v})`).join(" ") || "none";
+const stepsOf = (id, light) => [...(FILTERS.find((f) => f[0] === id)?.[2] ?? []), ...(light === 1 ? [] : [["brightness", light]])];
+
+export const cssFilter = (id, light = 1) => stepsOf(id, light).map(([name, v]) => `${name}(${v}${name === "hue-rotate" ? "deg" : ""})`).join(" ") || "none";
 
 // Matriz 3x4 (tres filas r, g, b con su desplazamiento) de cada función, como las define la especificación de CSS.
 function matrix(name, v) {
@@ -24,6 +30,12 @@ function matrix(name, v) {
       0.213 - 0.213 * v, 0.715 + 0.285 * v, 0.072 - 0.072 * v, 0,
       0.213 - 0.213 * v, 0.715 - 0.715 * v, 0.072 + 0.928 * v, 0];
   }
+  if (name === "hue-rotate") {
+    const c = Math.cos((v * Math.PI) / 180), n = Math.sin((v * Math.PI) / 180);
+    return [0.213 + 0.787 * c - 0.213 * n, 0.715 - 0.715 * c - 0.715 * n, 0.072 - 0.072 * c + 0.928 * n, 0,
+      0.213 - 0.213 * c + 0.143 * n, 0.715 + 0.285 * c + 0.14 * n, 0.072 - 0.072 * c - 0.283 * n, 0,
+      0.213 - 0.213 * c - 0.787 * n, 0.715 - 0.715 * c + 0.715 * n, 0.072 + 0.928 * c + 0.072 * n, 0];
+  }
   const a = 1 - Math.min(1, v);
   if (name === "grayscale") {
     return [0.2126 + 0.7874 * a, 0.7152 - 0.7152 * a, 0.0722 - 0.0722 * a, 0,
@@ -35,8 +47,8 @@ function matrix(name, v) {
     0.272 - 0.272 * a, 0.534 - 0.534 * a, 0.131 + 0.869 * a, 0];
 }
 
-export function applyFilter(data, id) {
-  const steps = (FILTERS.find((f) => f[0] === id)?.[2] ?? []).map(([name, v]) => matrix(name, v));
+export function applyFilter(data, id, light = 1) {
+  const steps = stepsOf(id, light).map(([name, v]) => matrix(name, v));
   if (!steps.length) return data;
   for (let i = 0; i < data.length; i += 4) {
     let r = data[i], g = data[i + 1], b = data[i + 2];

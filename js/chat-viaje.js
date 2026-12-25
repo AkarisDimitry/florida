@@ -290,8 +290,21 @@ export function chatTrip({q,local,db,current,offline,postMessage,chat,clearReply
     showExtra(dialog,m.name,`<video class="round-video" playsinline autoplay src="${esc(data.signedUrl)}"></video>
       <small data-caption>Videomensaje · ${clock(m.journey.seconds)}</small>`,()=>v.pause());
     const v=dialog.querySelector("video");
+    // Los videomensajes son cuadrados y se ven en círculo; los de la cámara son apaisados o verticales y se ven enteros.
+    v.onloadedmetadata=()=>v.classList.toggle("clip",Math.abs(v.videoWidth-v.videoHeight)>v.videoWidth*0.05);
     videoControls(v,m.journey.seconds);
     v.onerror=()=>{if(v.isConnected) dialog.querySelector("[data-caption]").textContent="Este navegador no puede reproducir el video.";};
+  }
+  // Vídeo grabado con la cámara de la app (camara.js). Reintentar con el mismo `id` no lo duplica.
+  async function clip({blob,seconds,caption="",id=crypto.randomUUID()}) {
+    if (!ready()) throw new Error("Ahora no se puede enviar el video.");
+    if (blob.size>16777216) throw new Error("El video es demasiado grande. Graba uno más corto.");
+    const type=blob.type.split(";")[0]==="video/mp4"?"video/mp4":"video/webm";
+    const path=local.owner+"/"+id+(type==="video/mp4"?".mp4":".webm");
+    const {error}=await db.storage.from("chat-video").upload(path,blob,{contentType:type});
+    if (error && !/duplicate|already exists/i.test(error.message)) throw error;
+    if (!active()) throw new Error("La cuenta cambió.");
+    await post({type:"video",path,seconds},id,caption,chat.replyTo);
   }
   const interrupt=()=>{
     if (camera) {camera();dialog.close();}
@@ -300,7 +313,7 @@ export function chatTrip({q,local,db,current,offline,postMessage,chat,clearReply
   const hidden=()=>{if(document.hidden) interrupt();};
   window.addEventListener("pagehide",interrupt);
   document.addEventListener("visibilitychange",hidden);
-  return {plan,photos,video,play,maps,live:()=>ready() && maps.choose(),interrupt,destroy(){
+  return {plan,photos,video,clip,play,maps,live:()=>ready() && maps.choose(),interrupt,destroy(){
     interrupt();maps.destroy();
     window.removeEventListener("pagehide",interrupt);
     document.removeEventListener("visibilitychange",hidden);
