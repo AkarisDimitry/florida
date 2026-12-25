@@ -1,12 +1,16 @@
-// Puntos clave del viaje: quién llega y quién se va. Son planes normales cuyo título empieza por 🛬 («🛬 Llegan Ana y Leo») o 🛫
-// («🛫 Se va Ana a Madrid»), así que viven en la base privada del viaje y cualquiera los cambia desde el Plan. Marcan las fechas del
-// viaje: el día 1 es la primera llegada y el último, la última partida. Lo anterior es «Modo valija» y lo posterior, «La yapa».
+// Puntos clave del viaje. Son planes normales que se reconocen por cómo empieza su título: 🛬 («🛬 Llegan Ana y Leo»), 🛫 («🛫 Se va
+// Ana a Madrid») o ⭐ para las fechas especiales («⭐ Navidad»). Viven en la base privada del viaje y cualquiera los cambia desde el
+// Plan. La primera llegada es el día 1 y la última partida, el último día. Lo anterior es «Modo valija» y lo posterior, «La yapa».
 const DAY = 864e5;
 const ms = (day) => Date.parse(`${day}T00:00:00Z`);
 const PATTERN = /^(🛬|🛫)\s*(?:(?:se\s+van?|llegan?|llegó|llegaron|vuelven?|salen?)\s+)?(.+?)(?:\s+a\s+(.+))?$/iu;
 
-// Plan → { dir: "in" | "out", names, to, day, … }, o null si es un plan corriente.
+const SPECIAL = [[/navidad|nochebuena/i, "🎄"], [/año nuevo|fin de año|nochevieja/i, "🎆"], [/cumple/i, "🎂"]];
+
+// Plan → { dir: "in" | "out" | "star", names, to, day, … }, o null si es un plan corriente.
 export function keyPoint(a) {
+  const star = a?.day && /^⭐\uFE0F?\s*(\S.*)$/u.exec(a.title?.trim() ?? "");
+  if (star) return { id: a.id, day: a.day, time: a.start_time ?? "", emoji: SPECIAL.find(([re]) => re.test(star[1]))?.[1] ?? "⭐", dir: "star", names: [], to: "", away: false, title: star[1], route: a.place || a.notes?.slice(0, 60) || "", notes: a.notes?.length > 60 || a.place ? a.notes ?? "" : "" };
   const m = PATTERN.exec(a?.title?.trim() ?? "");
   if (!m || !a.day) return null;
   const names = m[2].split(/\s*,\s*|\s+(?:y|e)\s+/iu).map((n) => n.trim()).filter(Boolean);
@@ -15,6 +19,8 @@ export function keyPoint(a) {
   // «🛬 Llega Ana a Madrid»: es un punto clave de Ana, pero en otro sitio; no cambia las fechas del viaje.
   return { id: a.id, day: a.day, time: a.start_time ?? "", emoji: m[1], dir, names, to: m[3] ?? "", away: dir === "in" && Boolean(m[3]), title: a.title.trim().replace(/^\S+\s*/u, ""), route: a.place || (short ? a.notes : "") || "", notes: a.place || !short ? a.notes ?? "" : "" };
 }
+// Llegada o partida: no es una parada de la ruta ni dice en qué ciudad se pasa el día.
+export const isFlight = (a) => ["in", "out"].includes(keyPoint(a)?.dir);
 export const keyPoints = (activities) => activities.map(keyPoint).filter(Boolean).sort((a, b) => a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || (a.dir === "in" ? -1 : 1));
 
 // Fechas del viaje según los puntos clave; sin ellos (o si solo hay de un tipo), las de `base` completan lo que falte.

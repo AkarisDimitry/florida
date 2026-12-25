@@ -823,7 +823,7 @@ class Book extends Pages {
     if (!pass) pieces.unshift(...c.milestones.map((p) => ({
       photos: [], emoji: p.emoji, kind: "torn", hint: { text: "vuelo", category: "transporte" },
       parts: [
-        { text: p.dir === "in" ? "Punto clave: llegada" : "Punto clave: partida", style: "bold", size: 8.5, color: C.brand, gap: 0.8 },
+        { text: p.dir === "star" ? "Fecha especial" : p.dir === "in" ? "Punto clave: llegada" : "Punto clave: partida", style: "bold", size: 8.5, color: C.brand, gap: 0.8 },
         { text: p.title, style: "title", size: 19, gap: 1 },
         p.route && { text: p.route, style: "hand", size: 17, gap: 1 },
         p.time && { text: p.time.slice(0, 5), size: 9, color: C.muted },

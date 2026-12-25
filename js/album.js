@@ -247,6 +247,7 @@ export function buildAlbum() {
 
   return {
     trip: config.trip,
+    weather: state.weather, // también de los días sin capítulo: lo usa el calendario del PDF
     timeline: points.length ? { points: points.map((p) => ({ ...p, info: infoOfDay(p.day), label: capitalize(fmtDayShort.format(utc(p.day))) })), stays: stays(points, config.trip), together: together(stays(points, config.trip)), today } : null,
     generatedAt: new Date(),
     chapters,

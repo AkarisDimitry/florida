@@ -4,7 +4,8 @@ import { state, ctx } from "./state.js";
 import { hasCoords, utc, dayColor, groupBy, todayIso } from "./util.js";
 import { distanceKm, pathKm, cachedRoute, fetchRoadRoute } from "./geo.js";
 import { describeBattery } from "./bateria.js";
-import { tripRange, dayInfo } from "./hitos.js";
+import { tripRange, dayInfo, isFlight } from "./hitos.js";
+import { photoStamp } from "./viaje-auto.js";
 
 const { trip } = config;
 
@@ -60,6 +61,7 @@ export const foodStops = () => state.activities.filter((a) => a.category === "co
 // (cambio de ciudad), la ruta arranca en la última parada del día anterior para dibujar ese trayecto.
 export function routePlan(stops = locatedStops()) {
   const plan = [];
+  stops = stops.filter((s) => !isFlight(s)); // un vuelo no es parte de la ruta
   let previous = null;
   for (const [day, list] of groupBy(stops, (s) => s.day)) {
     const points = list.map((s) => ({ lat: s.lat, lng: s.lng }));
@@ -98,17 +100,25 @@ export function currentRoutes() {
 }
 
 // Dónde consultar el tiempo y la ciudad de cada día: la primera parada con ubicación de ese día;
-// los días sin ubicación heredan la del día anterior (o la primera del viaje).
+// los días del viaje sin ubicación heredan la del día anterior (o la primera del viaje).
 export function dayTargets() {
   const days = allDays();
-  const stops = locatedStops(days);
+  const stops = locatedStops(days).filter((s) => !isFlight(s)); // un vuelo no dice en qué ciudad se pasa el día
   if (!stops.length) return [];
   const firstOfDay = new Map();
   for (const s of stops) if (!firstOfDay.has(s.day)) firstOfDay.set(s.day, s);
   let last = stops[0];
-  return days.map((day) => {
-    last = firstOfDay.get(day) ?? last;
-    return { day, lat: last.lat, lng: last.lng };
+  // Antes del viaje cada persona está en su casa: solo cuentan los planes o las fotos con ubicación de ese mismo día.
+  const early = new Map(), from = trip.start ? new Date(utc(trip.start) - 60 * 864e5).toISOString().slice(0, 10) : "";
+  for (const p of tripPhotos()) {
+    const day = photoStamp(p).slice(0, 10);
+    if (day && trip.start && day < trip.start && day >= from && hasCoords(p) && !early.has(day)) early.set(day, p);
+  }
+  return [...new Set([...early.keys(), ...days])].sort().flatMap((day) => {
+    const own = firstOfDay.get(day) ?? early.get(day);
+    if (infoOfDay(day).phase === "antes") return own ? [{ day, lat: own.lat, lng: own.lng }] : [];
+    last = own ?? last;
+    return [{ day, lat: last.lat, lng: last.lng }];
   });
 }
 

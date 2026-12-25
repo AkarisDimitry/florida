@@ -7,13 +7,15 @@ import { esc, hasCoords, toast, guarded } from "./util.js";
 import { icon } from "./icons.js";
 import { searchPlaces } from "./geo.js";
 import { distKm } from "./recorrido.js";
+import { keyPoint, isFlight } from "./hitos.js";
 
 const MAX_KM = 900; // un resultado más lejos que esto del resto del viaje se considera un error de la búsqueda
 const MIN_LETTERS = 3;
 
+// Las llegadas, partidas y fechas especiales no se buscan por su título («Llega Ana», «Navidad»): el mapa devolvería cualquier sitio.
 // Actividades sin ubicación que se pueden buscar (con algo de texto en el lugar o el título), de un día o de todo el viaje.
 export function unlocated(day = "") {
-  return state.activities.filter((a) => !hasCoords(a) && (!day || a.day === day) && queryOf(a).length >= MIN_LETTERS);
+  return state.activities.filter((a) => !hasCoords(a) && !isFlight(a) && (a.place || !keyPoint(a)) && (!day || a.day === day) && queryOf(a).length >= MIN_LETTERS);
 }
 
 const queryOf = (a) => String(a.place || a.title || "").trim();

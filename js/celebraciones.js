@@ -23,6 +23,7 @@ export const TYPES = {
   dia: ["🌅", "", "#ff9a5a", "#ffd36b", "avion"],
   llegada: ["🛬", "", "#2f9e6e", "#c8f2dc", "aterrizaje"],
   partida: ["🛫", "", "#6d7ff0", "#d9deff", "despegue"],
+  fiesta: ["🎉", "", "#e0a11b", "#ffedb3", "guirnalda"],
   foto: ["📸", "¡Primera foto del día!", "#4aa8ff", "#a9e1ff", "flash"],
   mensaje: ["☀️", "¡Buen día, grupo!", "#ffb52e", "#fff0a3", "sol"],
   comentario: ["💬", "¡Primer comentario del día!", "#14b8a6", "#a7f3e4", "globitos"],
@@ -37,7 +38,7 @@ export const TYPES = {
   lugares: ["📍", "", "#ef4444", "#ffd0cc", "chinchetas"],
   cinco: ["⭐", "¡Cinco estrellas!", "#f59e0b", "#ffe8b0", "podio"],
 };
-const DAILY = new Set(["dia", "llegada", "partida", "foto", "mensaje", "comentario", "corazon", "gasto", "audio", "todos"]);
+const DAILY = new Set(["dia", "llegada", "partida", "fiesta", "foto", "mensaje", "comentario", "corazon", "gasto", "audio", "todos"]);
 
 const mark = (marks, n) => marks.findLast((m) => n >= m);
 const names = (list) => new Set(list.map((x) => x.created_by_name?.trim().toLowerCase()).filter(Boolean));
@@ -49,7 +50,7 @@ export function detect({ photos = [], comments = [], expenses = [], audios = [],
   const by = (x) => x?.created_by_name || "alguien del grupo";
   const n = days.indexOf(today) + 1;
   if (n) add("dia", today, n === 1 ? "¡Empieza la aventura!" : n === days.length ? "El último: ¡a exprimirlo!" : n === Math.ceil(days.length / 2) ? "Estamos justo a la mitad" : `Quedan ${days.length - n} por delante`, `¡Día ${n} de ${days.length}!`);
-  for (const p of keyPoints(activities)) if (p.day === today) add(p.dir === "in" ? "llegada" : "partida", p.id, p.route || (p.dir === "in" ? "¡A recibir como se merece!" : "¡Buen viaje y hasta la próxima!"), `¡${p.title}!`);
+  for (const p of keyPoints(activities)) if (p.day === today) p.dir === "star" ? add("fiesta", p.id, p.route || "¡A festejar en grupo!", `${p.emoji} ¡${p.title}!`) : add(p.dir === "in" ? "llegada" : "partida", p.id, p.route || (p.dir === "in" ? "¡A recibir como se merece!" : "¡Buen viaje y hasta la próxima!"), `¡${p.title}!`);
   if (messages?.length) {
     // «Primero del día» solo si se ve también algo de antes (o casi no hay chat): si no, podría faltar por cargar uno anterior.
     const talk = messages.filter((m) => m.created_at && m.kind !== "sistema" && !m._queued), first = ofToday(talk)[0];
@@ -237,6 +238,10 @@ const MOTIFS = {
   despegue(host, w, h) {
     piece(host, "🛫", -100, h * 0.78, 84, [{ transform: at(0, 0, 0), opacity: 1 }, { transform: at(w * 0.45, -8, -4), opacity: 1, offset: 0.45 }, { transform: at(w + 200, -h * 0.75, -14), opacity: 1 }], 3000);
     for (let i = 0; i < 16; i++) piece(host, ["👋", "💌", "🥹", "💙"][i % 4], rand(8, w - 50), h * 0.86, rand(28, 46), [{ transform: at(0, 40, -16), opacity: 0 }, { transform: at(0, 0, 16), opacity: 1, offset: 0.25 }, { transform: at(0, -20, -16), opacity: 1, offset: 0.5 }, { transform: at(0, -40, 16), opacity: 1, offset: 0.75 }, { transform: at(0, -h * 0.3, 0), opacity: 0 }], 2600, 200 + i * 80);
+  },
+  guirnalda(host, w, h) {
+    for (const row of [0, 1]) for (let i = 0; i < 11; i++) piece(host, ["🔴", "🟡", "🟢", "🔵"][(i + row) % 4], (w / 10.5) * i, h * (0.3 + row * 0.42) + Math.sin((i / 10) * Math.PI) * 60, 24, [{ transform: at(0, -90, 0, 0.4), opacity: 0 }, { transform: at(0, 0, 0, 1.2), opacity: 1, offset: 0.2 }, { transform: at(0, 0, 0, 0.85), opacity: 0.55, offset: 0.45 }, { transform: at(0, 0, 0, 1.2), opacity: 1, offset: 0.7 }, { transform: at(0, 0, 0, 0.9), opacity: 0 }], 3200, i * 60 + row * 200);
+    burst(host, ["🎉", "🥳", "✨"], w / 2, h * 0.55, 24, w * 0.5, [22, 40], 2200);
   },
   avion(host, w, h) {
     piece(host, "✈️", -90, h * 0.75, 76, [{ transform: at(0, 0, -8), opacity: 1 }, { transform: at(w * 0.45, -h * 0.2, 0), opacity: 1, offset: 0.45 }, { transform: at(w + 180, -h * 0.5, -18), opacity: 1 }], 2800);

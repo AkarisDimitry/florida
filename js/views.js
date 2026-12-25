@@ -331,7 +331,7 @@ function renderDays() {
       i = j;
     } else rows.push(sections[i++]);
   }
-  const keys = `<div class="key-add"><button class="btn small" data-action="add" data-category="transporte" data-title="🛬 Llega ">🛬 Llega alguien</button><button class="btn small" data-action="add" data-category="transporte" data-title="🛫 Se va ">🛫 Se va alguien</button></div>`;
+  const keys = `<div class="key-add"><button class="btn small" data-action="add" data-category="transporte" data-title="🛬 Llega ">🛬 Llega alguien</button><button class="btn small" data-action="add" data-category="transporte" data-title="🛫 Se va ">🛫 Se va alguien</button><button class="btn small" data-action="add" data-category="ocio" data-title="⭐ ">⭐ Fecha especial</button></div>`;
   return `<div class="plan-grid"><aside class="plan-aside">${colaBand()}${renderToday()}<div class="plan-extra">${stats}${keys}${iaAssistantRow()}${renderIdeas()}</div></aside><div class="plan-main">${filters}${rows.join("")}</div></div>`;
 }
 

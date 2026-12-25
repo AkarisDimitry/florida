@@ -2,7 +2,7 @@
 // La copia se renueva ENTERA: cuando hay una publicación nueva se descarga en otra caché, en segundo plano, y se estrena al
 // abrir o recargar; así nunca se mezclan archivos de dos versiones. También guarda las librerías, el mapa ya visto y los avisos.
 // Supabase, rutas y búsquedas van siempre a la red (las fotos y los datos los guarda la propia página).
-const VERSION = "v65";
+const VERSION = "v66";
 const FIELD_LEAGUE_ASSETS = "viaje-field-league-art-v2";
 const ALISIOS_ASSETS = "viaje-alisios-v8-hd";
 const LIBS = "viaje-libs"; // librerías de otros servidores, con versión fija en la dirección: valen para siempre
