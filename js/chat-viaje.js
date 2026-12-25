@@ -5,6 +5,7 @@ import { getName } from "./store.js";
 import { showExtra } from "./chat-live.js";
 import { photoAttrs } from "./fotos-cache.js";
 import { prepareImage } from "./images.js";
+import { batchLocator } from "./fotoloc.js";
 import { clock } from "./media.js";
 import { chatMap, liveCard } from "./chat-mapa.js";
 import { groupPhotos, planFromChat } from "./viaje-auto.js";
@@ -131,11 +132,13 @@ export function chatTrip({q,local,db,current,offline,postMessage,chat,clearReply
       button.disabled=true;
       caption.disabled=true;
       try {
+        const locator=batchLocator();
         for (const [i,p] of items.entries()) {
           if (cancelled || !active()) return;
           if (p.done) continue;
           status.textContent=`Preparando foto ${i+1} de ${items.length}…`;
           const image=await prepareImage(p.file);
+          await locator.fill(image);
           if (cancelled || !active() || !button.isConnected || !dialog.open) return;
           await ctx.store.addPhoto({...image,id:p.id,owner:local.owner});
           p.done=true;

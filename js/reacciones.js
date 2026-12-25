@@ -6,6 +6,7 @@ import { state, ctx } from "./state.js";
 import { esc, toast } from "./util.js";
 import { getName } from "./store.js";
 import { REACTION_EMOJIS } from "./emojis.js";
+import { saveCopy, readCopy } from "./copia.js";
 
 const DEMO_KEY = "viaje.reacciones";
 const MAX_PER_PERSON = 6; // lo mismo que impone la base de datos
@@ -83,11 +84,22 @@ async function load() {
       R.map.clear();
       for (const row of readDemo()) put(row);
     } else {
+      const owner = me();
+      if (!R.loaded) {
+        const saved = readCopy("reacciones", owner); // lo último visto, mientras llega lo nuevo (o sin conexión)
+        if (saved) {
+          for (const row of saved) put(row);
+          R.loaded = true;
+          paintAll();
+        }
+      }
       const { data, error } = await sb().from("reactions").select("target_kind,target_id,user_id,name,emoji").limit(10000);
       if (error) throw error;
+      if (owner !== me()) return;
       R.map.clear();
       for (const row of data ?? []) put(row);
       R.missing = false;
+      saveCopy("reacciones", owner, data ?? []);
     }
     R.loaded = true;
   } catch (err) {
@@ -99,6 +111,10 @@ async function load() {
   }
 }
 
+// Para animar en el chat las reacciones según llegan.
+const watchers = new Set();
+export const onReaction = (fn) => watchers.add(fn);
+
 function subscribe() {
   if (R.channel || demo() || !sb()) return;
   try {
@@ -108,6 +124,7 @@ function subscribe() {
         if (e.new?.target_id) {
           put(e.new);
           paint(keyOf(e.new.target_kind, e.new.target_id));
+          for (const fn of watchers) fn(e.new);
         }
       })
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "reactions" }, (e) => {
@@ -119,6 +136,8 @@ function subscribe() {
     console.warn("Reacciones en directo:", err.message || err);
   }
 }
+
+globalThis.addEventListener?.("online", () => R.started && load()); // lo que cambió mientras no había señal
 
 // Lo llama app.js en cada pintado: arranca la carga y el tiempo real la primera vez que hay sesión (o enseguida en el modo demo).
 export function syncReacciones() {

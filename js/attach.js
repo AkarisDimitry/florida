@@ -5,6 +5,8 @@ import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
 import { $, esc, toast, schemaHint } from "./util.js";
 import { prepareImage } from "./images.js";
+import { batchLocator } from "./fotoloc.js";
+import { chatBatch } from "./anunciar.js";
 import { pickFiles, canRecord, startRecording, clock } from "./media.js";
 
 const draft = { photos: [], audio: null, recording: null, starting: false, seconds: 0 };
@@ -133,14 +135,20 @@ export async function uploadActivityDraft(activityId) {
     reason = schemaHint(err).message;
     console.error(err);
   };
+  const locator = batchLocator();
+  const title = state.activities.find((a) => a.id === activityId)?.title;
+  const share = chatBatch(title ? `📌 ${title}` : "");
   for (const [i, p] of photos.entries()) {
     toast(`Subiendo foto ${i + 1} de ${photos.length}…`, 60000);
     try {
-      await ctx.store.addPhoto({ ...(await prepareImage(p.file)), activity_id: activityId });
+      const prepared = await prepareImage(p.file);
+      await locator.fill(prepared);
+      share.add(await ctx.store.addPhoto({ ...prepared, activity_id: activityId }));
     } catch (err) {
       fail(err);
     }
   }
+  share.done();
   if (audio) {
     toast("Subiendo la nota de voz…", 60000);
     try {

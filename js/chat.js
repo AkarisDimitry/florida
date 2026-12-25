@@ -7,17 +7,24 @@
 import { state, ctx } from "./state.js";
 import { chatStyle } from "./chat-style.js";
 import { localChat } from "./chat-local.js";
-import { toolsHtml, searchChat, messageOptions } from "./chat-panel.js";
+import { toolsHtml, searchChat, messageOptions, openPanel } from "./chat-panel.js";
 import { currentPosition } from "./geo.js";
 import { icon } from "./icons.js";
-import { $, esc, toast } from "./util.js";
+import { $, esc, toast, hasCoords, fmtStamp, fmtStampWallClock } from "./util.js";
+import { nearest } from "./geo.js";
+import { photoTime } from "./trip.js";
 import { getName } from "./store.js";
 import { hueOf } from "./ledger.js";
 import { prepareImage } from "./images.js";
+import { batchLocator } from "./fotoloc.js";
+import * as fiesta from "./chat-fiesta.js";
+import { videoOf, parseVideo, videoCard, playerHtml } from "./chat-videos.js";
+import { showExtra } from "./chat-live.js";
+import { todayChallenge } from "./ideas.js";
 import { pickFiles, canRecord, startRecording, cancelAllRecordings, clock, MAX_SECONDS } from "./media.js";
 import { showPhoto } from "./dialogs.js";
 import { photoAttrs } from "./fotos-cache.js";
-import { reactionBarHtml, reactionOptionsHtml, handleReactionClick, likeOnce } from "./reacciones.js";
+import { reactionBarHtml, reactionOptionsHtml, handleReactionClick, likeOnce, onReaction } from "./reacciones.js";
 import { iaTranslateHtml } from "./ia.js";
 import { initSwipeReply } from "./chatswipe.js";
 import { chatTrip, tripAttachment, albumGroups, longPressOptions, linkedPlan } from "./chat-viaje.js";
@@ -387,6 +394,7 @@ function onMessage(m, { silent = false } = {}) {
     S.dirty = true;
     if (!silent) paintBadge();
   }
+  if (!mine && !silent && m.kind === "texto" && Date.now() - Date.parse(m.created_at) < 30_000) receiveFun(m);
   if (!mine && m.kind === "alerta" && (!m.to_users || m.to_users.includes(me()))) receiveAlert(m);
 }
 
@@ -466,6 +474,7 @@ export async function openChatMessage(id, compose = false) {
   pendingFocus = null;
   pendingCompose = false;
   if (!messageId(id)) {
+    takePendingText();
     toBottom();
     q("#chat-input")?.focus();
     return;
@@ -662,9 +671,10 @@ function attachmentHtml(m) {
   const audio = m.attached_audio && (state.audios ?? []).find((a) => a.id === m.attached_audio);
   const item = messageMedia(m);
   let out = item ? mediaHtml(item) : "";
-  if (m.attached_photo) {
+  if (m.attached_photo || m._photoUrl) {
+    const hidden = fiesta.interaction(m.body)?.type === "surprise" && !isMine(m) && !revealed().has(m.id);
     out += photo || m._photoUrl
-      ? `<button type="button" class="chat-photo" data-chat="photo" data-id="${esc(m.attached_photo)}" aria-label="Ver la foto"><img ${photo ? photoAttrs(photo) : `src="${esc(m._photoUrl)}"`} alt="" loading="lazy" decoding="async"></button>`
+      ? `<button type="button" class="chat-photo ${hidden ? "surprise" : ""}" data-chat="${hidden ? "surprise" : "photo"}" data-id="${esc(hidden ? m.id : m.attached_photo)}" aria-label="${hidden ? "Destapar la foto sorpresa" : "Ver la foto"}"><img ${photo ? photoAttrs(photo) : `src="${esc(m._photoUrl)}"`} alt="" loading="lazy" decoding="async">${hidden ? "<span>🎁 Toca para verla</span>" : ""}</button>${photo && !hidden ? photoMeta(photo) : ""}`
       : `<span class="chat-wait">📷 Cargando la foto…</span>`;
   }
   if (m.attached_audio) {
@@ -676,13 +686,26 @@ function attachmentHtml(m) {
   return out;
 }
 
+// Lugar y hora bajo la foto. Sin ubicación solo sale la hora.
+function photoMeta(photo) {
+  // taken_at es la hora de reloj de la cámara (se muestra sin convertir); created_at es un instante real.
+  const when = (photo.taken_at ? fmtStampWallClock : fmtStamp).format(new Date(photoTime(photo)));
+  if (!hasCoords(photo)) return `<small class="chat-photo-meta"><span>${esc(when)}</span></small>`;
+  const near = nearest(photo, state.activities.filter(hasCoords), 0.4);
+  return `<button type="button" class="chat-photo-meta" data-chat="photo-map" data-id="${esc(photo.id)}">${icon("pin", 13)}<span>${near ? esc(near.title) : "Ver en el mapa"} · ${esc(when)}</span></button>`;
+}
+
 function optionsButton(m) {
   return `<button type="button" class="chat-options" data-chat="options" data-id="${esc(m.id)}" aria-label="Opciones del mensaje" aria-haspopup="dialog">${S.saved.has(m.id) ? icon("star", 15) : ""}${icon("more", 17)}</button>`;
 }
 
 function textHtml(m) {
   const mine = isMine(m);
-  const body = m.journey && /^(📸 \d+ fotos|🎥 Videomensaje|📍 Ubicación en vivo)$/.test(m.body) ? "" : messageMedia(m) ? m.body.split("\n").slice(1).join("\n") : m.body;
+  const fun = m.journey ? null : fiesta.interaction(m.body);
+  let body = m.journey && /^(📸 \d+ fotos|🎥 Videomensaje|📍 Ubicación en vivo)$/.test(m.body) ? "" : fun ? fun.note : messageMedia(m) ? m.body.split("\n").slice(1).join("\n") : m.body;
+  const video = fun || m.journey ? null : videoOf(body);
+  if (video && body.trim() === video.raw) body = ""; // solo el enlace: basta la tarjeta
+  const short = body && shortEmojiMessage(body);
   const mentioned = m.mention_ids?.includes(me());
   return `<div class="cmsg ${mentioned ? "mentioned" : ""} ${mine ? "mine" : ""} ${m._failed ? "is-failed" : ""} ${m._pending ? "is-pending" : ""}" data-mid="${esc(m.id)}">
     ${mine ? "" : avatar(m.name)}
@@ -690,9 +713,11 @@ function textHtml(m) {
       ${mine ? "" : `<strong class="cwho" style="--h:${hueOf(m.name)}">${esc(m.name)}</strong>`}
       ${quoteHtml(m)}
       ${attachmentHtml(m)}
-      ${body ? `<p${shortEmojiMessage(body) ? ' class="chat-emoji-message"' : ""}>${mentionText(body,linkify)}</p>` : ""}
+      ${fun ? fiesta.cardHtml(fun, m, getName()) : ""}
+      ${video ? videoCard(video) : ""}
+      ${body ? `<p${short ? ' class="chat-emoji-message" data-chat="burst"' : ""}>${mentionText(body,linkify)}</p>` : ""}
       ${confirmed(m) && suggestsPlan(m) ? `<button type="button" class="trip-plan" data-chat="plan-message" data-id="${esc(m.id)}">${icon("calendarPlus",15)} <span>${linkedPlan(m)?"Ver plan":"Crear plan"}</span></button>` : ""}
-      ${confirmed(m) && body ? iaTranslateHtml("chat", m.id, body) : ""}
+      ${confirmed(m) && body && !fun ? iaTranslateHtml("chat", m.id, body) : ""}
       <div class="cmeta">${confirmed(m) ? `${reactionBarHtml("chat", m.id)}
         ${m.edited_at ? "<span>editado ·</span>" : ""}<time>${esc(timeOf(m.created_at))}</time>
         ${mine ? live?.receiptHtml(m.id) || "" : ""}
@@ -773,6 +798,7 @@ function appendEl(m, mine) {
   if (days.item(days.length - 1)?.dataset.day !== key) el.insertAdjacentHTML("beforeend", `<div class="chat-day" data-day="${esc(key)}"><span>${esc(dayLabel(m.created_at))}</span></div>`);
   el.querySelector(`[data-mid="${CSS.escape(m.id)}"]`)?.remove();
   el.insertAdjacentHTML("beforeend", messageHtml(m));
+  fiesta.tickCountdowns(el);
   if (stick) toBottom();
   else {
     S.unseenBelow++;
@@ -932,6 +958,11 @@ function buildUi() {
     </div>
   </div>`;
   initVoice(el);
+  onReaction((row) => {
+    if (row.target_kind !== "chat" || !S.visible) return;
+    const bubble = q(`[data-mid="${CSS.escape(String(row.target_id))}"] .cbubble`);
+    if (bubble) fiesta.floatEmoji(row.emoji, bubble.getBoundingClientRect());
+  });
   el.addEventListener("click", onClick);
   el.addEventListener("click", (event) => {
     if (event.target.closest("#chat-list, #chat-input") && !q("#chat-tools").hidden) closePanels();
@@ -1078,6 +1109,7 @@ function paint() {
   else {
     box.innerHTML = listHtml();
     S.dirty = false;
+    fiesta.tickCountdowns(box);
   }
   paintComposer();
 }
@@ -1201,6 +1233,143 @@ async function sendAlert() {
   }
 }
 
+// ---------- diversión, cámara y vídeos ----------
+
+const revealed = () => new Set(S.local?.read("sorpresas", []) ?? []);
+const seenFx = () => new Set(S.local?.read("fx-vistos", []) ?? []);
+const markFx = (id) => S.local?.write("fx-vistos", [...seenFx(), id].slice(-60));
+const playFun = (item) => fiesta.playInteraction(item, { myName: getName(), shakeTarget: root() });
+
+function receiveFun(m) {
+  const item = fiesta.interaction(m.body);
+  if (!fiesta.plays(item)) return;
+  if (S.visible && !document.hidden) {
+    markFx(m.id);
+    playFun(item);
+  } else if (item.type === "buzz") {
+    navigator.vibrate?.([220, 80, 220]);
+    toast(`📳 ${m.name} manda un zumbido`);
+  }
+}
+
+// Al entrar en el chat se ve, una vez, el último efecto que llegó mientras no mirabas.
+function playMissed(unseen) {
+  const seen = seenFx();
+  const m = unseen.findLast((x) => !isMine(x) && Date.now() - Date.parse(x.created_at) < 86_400_000 && fiesta.plays(fiesta.interaction(x.body)));
+  if (!m || seen.has(m.id)) return;
+  markFx(m.id);
+  setTimeout(() => S.visible && playFun(fiesta.interaction(m.body)), 500);
+}
+
+// Un mensaje de texto hecho por la app: entra en la misma cola que los escritos, así también sale sin señal.
+function postText(body) {
+  const local = S.local;
+  if (!current(local)) return false;
+  if (!getName()) return toast("Pon tu nombre en tu perfil para escribir en el chat."), false;
+  if (Date.now() - (S.lastFun || 0) < 3000) return toast("Espera un momento antes de mandar otro."), false;
+  const m = { id: crypto.randomUUID(), user_id: me(), name: getName(), kind: "texto", body: body.slice(0, 1000), to_users: null, attached_photo: null, attached_audio: null, reply_to: null, created_at: new Date().toISOString(), _queued: true };
+  if (!local.enqueue(m)) return toast("No hay espacio para guardar el envío."), false;
+  S.lastFun = Date.now();
+  S.messages.push(m);
+  appendEl(m, true);
+  const item = fiesta.interaction(m.body);
+  if (fiesta.plays(item)) {
+    markFx(m.id);
+    playFun(item);
+  }
+  flushQueue();
+  return true;
+}
+
+function sendFun(action, id) {
+  const panel = q("#chat-panel");
+  const label = panel.querySelector("#fiesta-label")?.value ?? "";
+  const who = panel.querySelector('input[name="fiesta-to"]:checked')?.value;
+  const people = [...new Set([getName(), ...others().map(([, name]) => name)].filter(Boolean))];
+  const body =
+    action === "fx-send" ? fiesta.effectBody(id)
+    : action === "fx-buzz" ? fiesta.buzzBody()
+    : action === "fx-throw" ? fiesta.throwBody(id, who)
+    : action === "fx-die" ? fiesta.dieBody()
+    : action === "fx-coin" ? fiesta.coinBody()
+    : action === "fx-roulette" ? fiesta.rouletteBody(people, label)
+    : action === "fx-countdown" ? fiesta.countdownBody(Number(id), label)
+    : fiesta.photoCallBody(todayChallenge());
+  if (postText(body)) panel.close();
+}
+
+function openFun() {
+  closePanels();
+  q("#chat-input").blur();
+  openPanel(q("#chat-panel"), "Diversión", fiesta.funPanelHtml([...new Set(others().map(([, name]) => name))]));
+}
+
+async function openCam() {
+  const local = S.local;
+  closePanels();
+  q("#chat-input")?.blur();
+  try {
+    const { openCamera } = await import("./camara.js");
+    if (current(local) && S.visible) openCamera({ onUse: (photo) => current(local) && useShot(photo) });
+  } catch (err) {
+    console.warn("Cámara:", err.message || err);
+    choosePhoto(true);
+  }
+}
+
+function useShot({ file, caption, surprise, taken_at, lat, lng }) {
+  const body = [surprise ? fiesta.SURPRISE : "", caption].filter(Boolean).join("\n");
+  // Sin señal la foto espera en el móvil (cola.js) y se publica en el chat cuando suba.
+  if (offline()) return ctx.actions.uploadShot({ file, caption: body, taken_at });
+  attachPhoto(file);
+  if (S.photo?.file !== file) return;
+  Object.assign(S.photo, { taken_at, lat, lng });
+  paintComposer();
+  const input = q("#chat-input"), draft = input.value;
+  input.value = body || draft;
+  autosize();
+  if (S.sending || !getName()) return saveDraft(); // queda lista para enviar a mano
+  send();
+  if (body && draft) {
+    input.value = draft; // el borrador que estaba escribiendo no se pierde
+    autosize();
+    saveDraft();
+  }
+}
+
+async function pasteReel() {
+  const input = q("#chat-input");
+  let text = "";
+  try {
+    text = (await navigator.clipboard.readText()).trim();
+  } catch {
+    /* sin permiso para leer el portapapeles */
+  }
+  const video = videoOf(text);
+  if (video) {
+    insertAtCursor(input, video.raw);
+    autosize();
+    saveDraft();
+  } else toast("Copia el enlace del reel o short y pégalo en el mensaje.", 6000);
+  input.focus();
+}
+
+// Texto que llega de fuera (compartir un reel desde Instagram o YouTube): se deja escrito, sin enviarlo.
+let pendingText = "";
+export function composeChat(text) {
+  pendingText = String(text ?? "").slice(0, 1000);
+  openChatMessage(null, true);
+}
+
+function takePendingText() {
+  if (!pendingText) return;
+  const input = q("#chat-input");
+  insertAtCursor(input, pendingText);
+  pendingText = "";
+  autosize();
+  saveDraft();
+}
+
 // ---------- enviar mensajes ----------
 
 function redrawMessage(m) {
@@ -1266,6 +1435,10 @@ async function send(retry = null) {
     // Primero los adjuntos (foto o audio), luego el mensaje que los lleva.
     if (draft?.photo && !m.attached_photo) {
       const image = await prepareImage(draft.photo.file);
+      const { taken_at, lat, lng } = draft.photo; // foto hecha con la cámara de la app
+      if (taken_at) image.taken_at ??= taken_at;
+      if (lat != null && image.lat == null) Object.assign(image, { lat, lng });
+      await batchLocator().fill(image); // sin GPS en la foto: dónde estás ahora (Ajustes → Fotos)
       if (!current(local)) return;
       m.attached_photo = await ctx.store.addPhoto({ ...image, owner: local.owner });
     }
@@ -1483,7 +1656,7 @@ async function onClick(event) {
   const target = event.target.closest("[data-chat]");
   if (!target) return;
   const { chat, id, text } = { ...target.dataset };
-  if (offline() && ["camera", "gallery", "mic", "alert-open", "invite", "poll", "social-answer", "social-close", "delete", "ack"].includes(chat)) {
+  if (offline() && ["gallery", "mic", "alert-open", "invite", "poll", "social-answer", "social-close", "delete", "ack"].includes(chat)) {
     return toast("Esta acción necesita conexión. Puedes dejar un texto en espera.");
   }
   if (target.closest("#chat-tools")) closePanels();
@@ -1617,7 +1790,36 @@ async function onClick(event) {
       return;
     }
     case "camera":
-      return choosePhoto(true);
+      return openCam();
+    case "fun":
+      return openFun();
+    case "reel":
+      return pasteReel();
+    case "fx-send": case "fx-buzz": case "fx-throw": case "fx-die": case "fx-coin": case "fx-roulette": case "fx-countdown": case "fx-photo-call":
+      return sendFun(chat, id);
+    case "fx-replay": {
+      const item = fiesta.interaction(S.messages.find((m) => m.id === id)?.body);
+      if (item) playFun(item);
+      return;
+    }
+    case "burst": {
+      const emoji = [...new Intl.Segmenter().segment(target.textContent.trim())][0]?.segment;
+      if (emoji) fiesta.popEmoji(emoji, target.getBoundingClientRect(), 22);
+      return;
+    }
+    case "surprise": {
+      S.local.write("sorpresas", [...revealed(), id].slice(-200));
+      const m = S.messages.find((x) => x.id === id);
+      if (!m) return;
+      redrawMessage(m);
+      fiesta.playEffect("confeti");
+      return;
+    }
+    case "video": {
+      const video = parseVideo(id);
+      if (video) showExtra(q("#chat-extra"), video.name, playerHtml(video), () => {});
+      return;
+    }
     case "gallery":
       return choosePhoto(false);
     case "clear-photo":
@@ -1642,6 +1844,8 @@ async function onClick(event) {
       return stopMic(true);
     case "photo":
       return showPhoto(id);
+    case "photo-map":
+      return ctx.actions.focusPhotoOnMap(id);
     case "alert-open":
       closePanels();
       S.alertOpen = true;
@@ -1816,6 +2020,8 @@ function positionOnEntry() {
   }
   autosize();
   S.unseenBelow = unseen.length;
+  playMissed(unseen);
+  takePendingText();
   if (pendingFocus || pendingCompose) return openChatMessage(pendingFocus, pendingCompose);
   const marker = q(".chat-unread");
   if (marker) marker.scrollIntoView({ block: "start" });
@@ -1845,6 +2051,7 @@ export function leaveChat() {
   if (!S.visible) return;
   S.visible = false;
   look?.leave();
+  fiesta.stopScreen();
   journey?.interrupt();
   journey?.maps.render();
   live?.stop();

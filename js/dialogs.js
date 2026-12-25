@@ -1,6 +1,6 @@
 // Diálogos: actividad (con búsqueda de lugar y ubicación), perfil, visor de fotos y panel de datos.
 import { memories } from "./memorias.js";
-import { bindPhoto } from "./fotos-cache.js";
+import { bindPhoto, keepPhotosOffline, offlinePhotoStatus, onPhotosKept } from "./fotos-cache.js";
 import { config } from "./config.js";
 import { state, ctx } from "./state.js";
 import { icon } from "./icons.js";
@@ -438,6 +438,7 @@ export function openSettings() {
   $("#live-section").hidden = ctx.store?.mode !== "supabase";
   $("#live-toggle").checked = Boolean(state.sharing);
   $("#photo-loc-toggle").checked = settings.locatePhotos !== false;
+  $("#photo-chat-toggle").checked = settings.photosToChat !== false;
   settingsDialog.showModal();
   iaSettingsOpen(); // tarjeta «IA»: estado de la función, pasos y gasto de hoy
 }
@@ -466,6 +467,7 @@ function bindSettings() {
   });
   $("#home-view").addEventListener("change", (event) => setSetting("home", event.target.value));
   $("#photo-loc-toggle").addEventListener("change", (event) => setSetting("locatePhotos", event.target.checked)); // fotos sin GPS: poner mi ubicación
+  $("#photo-chat-toggle").addEventListener("change", (event) => setSetting("photosToChat", event.target.checked));
 
   const run = (share) =>
     guarded(async () => {
@@ -488,7 +490,26 @@ export function openData() {
   const pending = state.requests.filter((r) => r.status === "pending").length;
   $("#access-btn").hidden = !state.isAdmin;
   $("#access-btn").innerHTML = `<span class="list-ico">${icon("share", 20)}</span><span class="list-text"><strong>Viajeros y solicitudes${pending ? ` · ${pending} pendiente${pending === 1 ? "" : "s"}` : ""}</strong><small>Aprobar a quien pide acceso, añadir o quitar viajeros</small></span>`;
+  paintOfflineStatus();
   dataDialog.showModal();
+}
+
+// Cuántas fotos están ya en este móvil (para saber si se puede salir sin internet).
+async function paintOfflineStatus() {
+  const section = $("#offline-section");
+  section.hidden = ctx.store?.mode !== "supabase" || !ctx.store.user || !state.member;
+  if (section.hidden) return;
+  const { total, saved, off, running } = await offlinePhotoStatus().catch(() => ({ total: 0, saved: 0, off: true }));
+  const photos = off
+    ? "Guardar las fotos está desactivado (Ajustes → Fotos sin internet)."
+    : !total
+      ? "Todavía no hay fotos que guardar."
+      : saved >= total
+        ? `✅ Las ${total} fotos están guardadas en este móvil.`
+        : `${saved} de ${total} fotos guardadas${running ? "… descargando" : ""}.`;
+  $("#offline-status").textContent = `${photos} El plan, las cuentas y el chat ya se pueden ver sin conexión.`;
+  $("#offline-save").hidden = off || saved >= total;
+  $("#offline-save").disabled = running;
 }
 
 const EXPORT_ITEMS = [
@@ -571,6 +592,12 @@ function bindDataDialog() {
 export function initDialogs() {
   for (const el of $$("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
   for (const button of $$("[data-close]")) button.addEventListener("click", () => button.closest("dialog").close());
+
+  $("#offline-save").addEventListener("click", () => {
+    keepPhotosOffline();
+    paintOfflineStatus();
+  });
+  onPhotosKept(() => dataDialog.open && paintOfflineStatus());
 
   $("#geo-search").innerHTML = `${icon("search", 15)} Buscar`;
   $("#loc-here").innerHTML = `${icon("locate", 15)} Mi ubicación`;

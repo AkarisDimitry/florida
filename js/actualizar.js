@@ -1,6 +1,7 @@
-// Aviso de «hay una versión nueva». La web se actualiza sola cada vez que se abre (el service worker pide siempre los archivos a la
-// red), pero una app que se queda abierta días en el móvil no se enteraría. Aquí se compara version.json (que se renueva con cada
-// publicación) al volver a la app y cada 10 minutos; si cambió, sale un aviso discreto con el botón «Actualizar».
+// Aviso de «hay una versión nueva». La app se abre desde la copia guardada en el móvil, así que al abrirla, al volver a ella y cada
+// 10 minutos se pide al service worker que mire si hay una publicación nueva. Cuando ya la ha descargado entera, sale un aviso
+// discreto con el botón «Actualizar» (y si no se pulsa, se estrena sola la próxima vez que se abra). Sin service worker (en local)
+// se compara version.json.
 const FILE = "version.json";
 const EVERY_MS = 10 * 60_000;
 let current = null;
@@ -42,14 +43,21 @@ function show() {
 }
 
 async function check() {
-  if (document.hidden || !current) return;
+  if (document.hidden) return;
+  const worker = navigator.serviceWorker?.controller;
+  if (worker) return worker.postMessage({ type: "check-update" });
+  if (!current) return;
   const latest = await fetchVersion();
   if (latest && latest !== current) show();
 }
 
 export async function initUpdates() {
-  current = await fetchVersion();
-  if (!current) return;
+  const sw = navigator.serviceWorker;
+  sw?.addEventListener("message", (event) => event.data?.type === "version-ready" && show());
+  // La primera vez el worker toma el control después de abrir: entonces baja también lo opcional (los juegos).
+  sw?.addEventListener("controllerchange", () => setTimeout(check, 3000));
   document.addEventListener("visibilitychange", check);
   setInterval(check, EVERY_MS);
+  if (sw?.controller) setTimeout(check, 3000);
+  else current = await fetchVersion();
 }

@@ -8,7 +8,7 @@ import { allDays, byTime, locatedStops, currentRoutes } from "./trip.js";
 import { photoStamp, groupPhotos } from "./viaje-auto.js";
 import { balances, settlements, totalCents, fromCents, shares, people, isValid } from "./ledger.js";
 import { categorySummary } from "./categorias.js";
-import { gameSummaries } from "./juegos/index.js";
+import { gameSummaries } from "./juegos/carga.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 

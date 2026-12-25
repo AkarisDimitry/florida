@@ -493,6 +493,13 @@ async function retryNow() {
 
 // ---------- guardar ----------
 
+// Fotos que siguen en este móvil (id -> estado): lo consulta anunciar.js antes de publicarlas en el chat.
+export async function queuedStates() {
+  if (!available) return new Map();
+  await reload();
+  return new Map(list.map((e) => [e.id, e.state]));
+}
+
 // Guarda una foto ya preparada (prepareImage) y devuelve su entrada. No sube: eso lo hace kick()/flush().
 export async function enqueue(prepared, { caption = null } = {}) {
   if (!available) throw new Error("Este navegador no permite guardar fotos sin conexión.");

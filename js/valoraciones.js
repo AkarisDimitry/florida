@@ -6,6 +6,7 @@ import { photoAttrs } from "./fotos-cache.js";
 import { state, ctx } from "./state.js";
 import { esc, toast } from "./util.js";
 import { getName } from "./store.js";
+import { saveCopy, readCopy } from "./copia.js";
 
 const DEMO_KEY = "viaje.valoraciones";
 
@@ -70,13 +71,22 @@ async function load() {
   if (V.loading) return;
   V.loading = true;
   try {
-    V.map.clear();
-    if (demo()) for (const row of readDemo()) put(row);
-    else {
+    if (demo()) {
+      V.map.clear();
+      for (const row of readDemo()) put(row);
+    } else {
+      const owner = me();
+      if (!V.map.size) {
+        for (const row of readCopy("estrellas", owner) ?? []) put(row); // lo último visto, mientras llega lo nuevo (o sin conexión)
+        if (V.map.size) paintAll();
+      }
       const { data, error } = await sb().from("photo_ratings").select("photo_id,user_id,name,stars").limit(10000);
       if (error) throw error;
+      if (owner !== me()) return;
+      V.map.clear();
       for (const row of data ?? []) put(row);
       V.missing = false;
+      saveCopy("estrellas", owner, data ?? []);
     }
   } catch (err) {
     if (isMissing(err)) V.missing = true;
@@ -100,6 +110,8 @@ function subscribe() {
     console.warn("Valoraciones en directo:", err.message || err);
   }
 }
+
+globalThis.addEventListener?.("online", () => V.started && load()); // lo que cambió mientras no había señal
 
 // Lo llama app.js en cada pintado: arranca la carga y el tiempo real la primera vez que hay sesión (o enseguida en el modo demo).
 export function syncValoraciones() {

@@ -17,9 +17,12 @@
     // arrancado, se vuelven a pedir todos los archivos sin caché y se recarga (una sola vez por sesión).
     (() => {
       const KEY = "viaje.recargaSinCache";
-      const heal = () => {
+      const heal = async () => {
         try {
           if (sessionStorage.getItem(KEY)) return;
+          await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" }); // sin red no se borra nada
+          // Se descarta la copia guardada de la web (las fotos y los datos no se tocan).
+          for (const name of (await globalThis.caches?.keys()) ?? []) if (/^viaje-(shell|meta)/.test(name)) await caches.delete(name);
           sessionStorage.setItem(KEY, "1");
         } catch {
           return;
@@ -299,6 +302,11 @@
       </div>
       <p class="hint" id="ios-hint" hidden>En iPhone: toca «Compartir» y después «Añadir a pantalla de inicio» para instalarla como una app.</p>
     </section>
+    <section id="offline-section" hidden>
+      <h3>Sin internet</h3>
+      <p class="hint" id="offline-status" aria-live="polite"></p>
+      <div class="action-list"><button type="button" class="btn small" id="offline-save">Guardar ahora</button></div>
+    </section>
     <section>
       <h3>Exportar los datos</h3>
       <div class="action-list" id="export-list"></div>
@@ -344,8 +352,15 @@
     </section>
     <section id="photo-loc-section">
       <h3>Fotos</h3>
+      <label class="switch"><input type="checkbox" id="photo-chat-toggle"><span>Publicar también en el chat las fotos que subo</span></label>
       <label class="switch"><input type="checkbox" id="photo-loc-toggle"><span>Poner mi ubicación a las fotos que no la traen</span></label>
       <p class="hint">Si la foto no trae el GPS, se guarda dónde estás al elegirla o hacerla, para verla en el mapa. Solo la ven los viajeros autorizados. Puedes moverla o quitarla después, abriendo la foto.</p>
+    </section>
+    <section id="offline-photos-section">
+      <h3>Fotos sin internet</h3>
+      <div class="setting"><span>Guardar en este móvil</span>
+        <div class="segmented" data-setting="offlinePhotos"><button type="button" data-value="all">Todas</button><button type="button" data-value="thumbs">Solo miniaturas</button><button type="button" data-value="off">No</button></div></div>
+      <p class="hint">Se bajan una vez, en segundo plano. Con datos móviles caros, elige «Solo miniaturas» y cambia a «Todas» con wifi.</p>
     </section>
     <section id="live-section" hidden>
       <h3>Ubicación en vivo</h3>

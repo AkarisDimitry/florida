@@ -3,7 +3,6 @@
 //   - supabase: base de datos compartida con login por enlace al correo
 import { config } from "./config.js";
 
-const SUPABASE_ESM = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
 const NAME_KEY = "viaje.nombre";
 
 export const getName = () => {
@@ -168,7 +167,8 @@ function localStore(onChange) {
 }
 
 async function supabaseStore(onChange, onPeople) {
-  const { createClient } = await import(SUPABASE_ESM);
+  await import("./vendor/supabase.js"); // va con la web: arranca sin depender de otro servidor
+  const { createClient } = globalThis.supabase;
   // La sesión se guarda en este dispositivo y se renueva sola: se entra una vez y no hace falta volver a pedir nada.
   const sb = createClient(config.supabase.url, config.supabase.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   const bucket = sb.storage.from("photos");
@@ -231,6 +231,10 @@ async function supabaseStore(onChange, onPeople) {
     mode: "supabase",
     sb, // el cliente de Supabase, para los juegos (js/juegos/)
     photoOrigin: config.supabase.url,
+    // La copia guardada en el móvil sirve de punto de partida: si luego falla una tabla opcional, no se vacía.
+    seed({ expenses = [], checklist = [], audios = [] }) {
+      Object.assign(lastOptional, { expenses, checklist_items: checklist, audios });
+    },
     async photoLink(path) {
       const urlOf = await signUrls([path]);
       return urlOf(path);
@@ -447,7 +451,7 @@ async function supabaseStore(onChange, onPeople) {
   };
 
   // Sin cobertura y con el token de acceso caducado, getSession() espera unos 30 s reintentando renovarlo: la app no puede quedarse
-  // tanto en blanco. Se espera poco y, si no llega, se arranca con la sesión guardada (así se abre y se pueden encolar fotos).
+  // en blanco. Se arranca con la sesión guardada (así se abre al momento y se pueden encolar fotos).
   // La sesión se renueva sola al volver la red; solo SIGNED_OUT (token rechazado de verdad) la da por cerrada.
   let staleStart = false;
   const stored = () => {
@@ -458,13 +462,13 @@ async function supabaseStore(onChange, onPeople) {
     }
   };
   const sessionUser = sb.auth.getSession().then((r) => r.data.session?.user ?? null);
-  const slow = Symbol("lenta");
-  const first = await Promise.race([sessionUser, new Promise((resolve) => setTimeout(resolve, 3500, slow))]);
-  if (first === slow && stored()) {
+  const saved = stored();
+  // Con una sesión guardada no se espera a la red para arrancar. Al volver del enlace del correo manda la sesión nueva.
+  if (saved && !/[#&](access_token|error_description)=|[?&]code=/.test(location.href)) {
     staleStart = true;
-    store.user = stored();
+    store.user = saved;
     sessionUser.then((user) => user && (store.user = user), () => {});
-  } else store.user = first === slow ? await sessionUser : first;
+  } else store.user = await sessionUser;
   sb.auth.onAuthStateChange((event, session) => {
     if (event === "INITIAL_SESSION" && store.user?.id === session?.user?.id) return; // app.js ya carga esta sesión
     if (!session && event !== "SIGNED_OUT" && staleStart) return;
@@ -472,6 +476,7 @@ async function supabaseStore(onChange, onPeople) {
     if (store.user?.id !== session?.user?.id) {
       signed.photos.clear();
       signed.audio.clear();
+      for (const table of Object.keys(lastOptional)) lastOptional[table] = [];
     }
     store.user = session?.user ?? null;
     if (event === "SIGNED_IN" && session) navigator.storage?.persist?.().catch(() => {});

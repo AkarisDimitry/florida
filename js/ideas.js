@@ -145,3 +145,6 @@ export const ideasActions = {
   "ideas-discover": ({ kind, lat, lng, place }) => ctx.actions.openDiscover(Number.isFinite(Number(lat)) && lat ? { lat: Number(lat), lng: Number(lng), label: place } : null, kind),
   "ideas-challenge": ({ text }) => ctx.actions.cameraChallenge(text),
 };
+
+// El reto de hoy, el mismo para todos (lo usa «¡Foto ya!» en el chat).
+export const todayChallenge = () => CHALLENGES[hash(`${todayIso()}|${trip.name}`) % CHALLENGES.length];

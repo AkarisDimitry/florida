@@ -24,9 +24,11 @@ import { initAccess, openAccess, refreshAccess } from "./accessdialog.js";
 import { startPresence, stopPresence, refreshPeople } from "./presence.js";
 import { initPeople, refreshPeopleDialog } from "./people.js";
 import { initAvisos, syncAvisos, showAlert, goTo } from "./avisos.js";
-import { initPhotoCache, syncPhotoCache } from "./fotos-cache.js";
+import { initPhotoCache, syncPhotoCache, keepPhotosOffline } from "./fotos-cache.js";
+import { saveCopy, readCopy, clearCopies } from "./copia.js";
+import { chatBatch, announcePhotos } from "./anunciar.js";
 import { initEncuentro, syncEncuentro, encuentroActions, meetupsAvailable, activeMeetup } from "./encuentro.js";
-import { renderJuegos, gameActions, syncGames, gameEvent } from "./juegos/index.js";
+import { renderJuegos, gameAction, syncGames, gameEvent, loadGames, gamesLoaded } from "./juegos/carga.js";
 import { renderEntrenos, syncEntrenos, trainActions, trainEvent } from "./entrenos/index.js";
 import { renderMas } from "./mas.js";
 import { commentActions, submitComment, deleteComment, cancelRecordings, commentsOf, withReplies, attachmentsOf, removeAttachments } from "./comments.js";
@@ -36,7 +38,7 @@ import { categoryActions } from "./categorias.js";
 import { mapExpenses } from "./mapgastos.js";
 import { currentTracks } from "./maprecorrido.js";
 import { ubicarActions } from "./ubicar.js";
-import { initChat, syncChat, enterChat, leaveChat, ackChat, openChatMessage, postChatSocial } from "./chat.js";
+import { initChat, syncChat, enterChat, leaveChat, ackChat, openChatMessage, postChatSocial, composeChat } from "./chat.js";
 import { openSocial, SOCIAL_GAMES } from "./chat-social.js";
 import { initUpdates } from "./actualizar.js";
 import { reaccionesActions, syncReacciones } from "./reacciones.js";
@@ -49,7 +51,6 @@ import { initCola, colaStart, colaSynced, colaActions, colaLoginNote, usable as 
 const main = $("#main");
 const mapView = $("#map-view");
 const chatView = $("#chat-view");
-const SNAPSHOT_KEY = "viaje.copia";
 
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 const theme = () => (settings.theme === "auto" ? (darkQuery.matches ? "dark" : "light") : settings.theme);
@@ -57,19 +58,12 @@ const dayLabel = (day) => capitalize(fmtDayShort.format(utc(day)));
 
 // ---------- datos ----------
 
-function readSnapshot(owner) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SNAPSHOT_KEY));
-    return saved?.owner === owner ? saved.data : null;
-  } catch {
-    return null;
-  }
-}
-
-// Última copia de los datos de esta cuenta. Las fotos vistas se guardan por ruta, sin sus enlaces.
+// Última copia de los datos de esta cuenta. Las fotos se guardan aparte, por ruta, sin sus enlaces (fotos-cache.js).
 function saveSnapshot() {
   const photos = state.photos.map(({ full_url, thumb_url, ...meta }) => meta);
-  persist(SNAPSHOT_KEY, { owner: ctx.store.user.id, data: { activities: state.activities, comments: state.comments, photos, expenses: state.expenses, checklist: state.checklist, member: true } });
+  const audios = state.audios.map(({ audio_url, ...meta }) => meta);
+  const { activities, comments, expenses, checklist, attach, extras, access } = state;
+  saveCopy("", ctx.store.user.id, { activities, comments, photos, audios, expenses, checklist, attach, extras, access, member: true });
 }
 
 const isNetworkError = (err) => err instanceof TypeError || /fetch|network|failed to/i.test(err?.message || "");
@@ -87,7 +81,7 @@ async function refresh() {
   try {
     if (supabase && !owner) {
       Object.assign(state, { activities: [], comments: [], photos: [], audios: [], expenses: [], checklist: [], isAdmin: false, requests: [], myRequest: null, member: true, offline: false });
-      localStorage.removeItem(SNAPSHOT_KEY);
+      clearCopies();
     } else {
       const data = await ctx.store.load(() => {
         // Con el acceso comprobado el chat ya se puede abrir mientras se firman fotos y audios.
@@ -98,11 +92,11 @@ async function refresh() {
       if (ctx.store.user?.id !== owner) return;
       Object.assign(state, data, { offline: false });
       if (supabase && state.member) saveSnapshot();
-      else if (supabase) localStorage.removeItem(SNAPSHOT_KEY);
+      else if (supabase) clearCopies();
     }
   } catch (err) {
     if (ctx.store.user?.id !== owner) return;
-    const snapshot = supabase && owner ? readSnapshot(owner) : null;
+    const snapshot = supabase && owner ? readCopy("", owner) : null;
     if (snapshot && isNetworkError(err)) Object.assign(state, snapshot, { offline: true });
     else {
       console.error(err);
@@ -115,6 +109,23 @@ async function refresh() {
   refreshEnvironment();
   syncPresence();
   syncAvisos();
+  if (supabase && state.member && !state.offline) {
+    keepPhotosOffline(); // en segundo plano, solo lo que falte
+    announcePhotos(); // fotos subidas que aún no se han publicado en el chat
+  }
+}
+
+// Al abrir se pinta lo último guardado en el móvil, sin esperar a la red; refresh() lo pone al día después.
+function showSavedCopy() {
+  const owner = ctx.store.mode === "supabase" ? ctx.store.user?.id : null;
+  const saved = readCopy("", owner);
+  if (!saved) return;
+  dataOwner = owner;
+  ctx.store.seed(saved);
+  Object.assign(state, saved, { offline: navigator.onLine === false });
+  syncPhotoCache();
+  render();
+  refreshEnvironment();
 }
 
 // Solo cambió quién está en línea o dónde está: recarga ligera (no vuelve a pedir actividades, fotos, etc.).
@@ -236,6 +247,8 @@ function render({ user = false } = {}) {
   }
 
   if (view === "games") loadGameStyles();
+  // El álbum cuenta también lo de los juegos: se cargan y se repinta.
+  if (view === "album" && !gamesLoaded()) loadGames().then(() => state.view === "album" && render(), () => {});
   const showMap = view === "map";
   // Si suena una nota de voz, el repintado espera a que termine o se pause (si no, se cortaría el audio cada vez que alguien escribe).
   const playing = [...document.querySelectorAll("#main audio, #lightbox audio")].find((a) => !a.paused && !a.ended);
@@ -544,7 +557,10 @@ async function openChatGame(game, room) {
   state.game = game;
   if (state.view === "games") render();
   else setView("games");
-  if (game === "turno" && room) await gameActions["turno-join-room"]({ code: room });
+  if (game === "turno" && room) {
+    await loadGames();
+    await gameAction("turno-join-room")({ code: room });
+  }
 }
 
 // Lleva a la persona al mapa para que toque un punto; vuelve a la vista de origen al terminar.
@@ -722,7 +738,7 @@ const actions = {
 };
 
 let packBusy = false; // un segundo toque mientras se guarda no debe repetir los elementos
-Object.assign(actions, gameActions, trainActions, commentActions, ideasActions, colaActions);
+Object.assign(actions, trainActions, commentActions, ideasActions, colaActions);
 Object.assign(actions, encuentroActions, categoryActions, ubicarActions, reaccionesActions, valoracionesActions);
 
 async function addPackItems(texts, assigned_to = null) {
@@ -769,7 +785,8 @@ const onAction = guarded(async (event) => {
   if (event.target.closest("a[href]")) return; // los enlaces (cómo llegar, abrir) siguen su curso
   const element = event.target.closest("[data-action]");
   if (!element) return;
-  await actions[element.dataset.action]?.({ ...element.dataset });
+  const name = element.dataset.action;
+  await (actions[name] ?? gameAction(name))?.({ ...element.dataset });
 });
 main.addEventListener("click", onAction);
 $("#banner").addEventListener("click", onAction);
@@ -988,13 +1005,14 @@ function noLocationToast() {
 
 // Con Supabase, cada foto se prepara, se guarda PRIMERO en el móvil (cola.js: se ve ya en la galería como «En cola») y se sube desde
 // ahí: sin señal se queda guardada y sube sola al volver la red, sin duplicados. `afterSaved` se llama cuando todo está a salvo.
-async function uploadFiles(files, { caption = null, afterSaved = null } = {}) {
+async function uploadFiles(files, { caption = null, afterSaved = null, takenAt = null, toChat = false } = {}) {
   if (!colaUsable()) {
     await uploadFilesDirect(files, { caption }); // modo demo o navegador sin IndexedDB: subida directa, como siempre
     afterSaved?.();
     return;
   }
   const endBatch = colaBeginBatch();
+  const share = chatBatch(caption ?? "", { always: toChat });
   try {
     const saved = [];
     const failed = [];
@@ -1004,8 +1022,11 @@ async function uploadFiles(files, { caption = null, afterSaved = null } = {}) {
       toast(navigator.onLine === false ? `Guardando foto ${i + 1} de ${files.length}…` : `Subiendo foto ${i + 1} de ${files.length}…`, 60000);
       try {
         const prepared = await prepareImage(file, prepareOptions());
+        if (takenAt) prepared.taken_at ??= takenAt;
         prepared.locSource = await locator.fill(prepared); // GPS de la foto, o dónde estás ahora (capturado ya, no al subir)
-        saved.push((await colaEnqueue(prepared, { caption })).id);
+        const { id } = await colaEnqueue(prepared, { caption });
+        saved.push(id);
+        share.add(id);
         colaKick(); // sube mientras se prepara la siguiente
       } catch (err) {
         if (err instanceof ColaError) {
@@ -1018,6 +1039,7 @@ async function uploadFiles(files, { caption = null, afterSaved = null } = {}) {
     }
     if (!full) afterSaved?.();
     const result = await colaSettle(saved);
+    share.done(); // las que sigan en cola se publican cuando terminen de subir
     const problems = [...failed, ...result.failed];
     const blocked = colaBlocked();
     const one = result.queued === 1;
@@ -1049,6 +1071,7 @@ async function uploadFilesDirect(files, { caption = null } = {}) {
   let uploaded = 0;
   let located = 0;
   const locator = batchLocator();
+  const share = chatBatch(caption ?? "");
   for (const [i, file] of files.entries()) {
     toast(`Subiendo foto ${i + 1} de ${files.length}…`, 60000);
     try {
@@ -1056,6 +1079,7 @@ async function uploadFilesDirect(files, { caption = null } = {}) {
       await locator.fill(prepared);
       try {
         const id = await ctx.store.addPhoto(prepared);
+        share.add(id);
         if (caption) await ctx.store.updatePhoto(id, { caption }).catch(() => {}); // el pie de foto es un extra: si falla, la foto queda igual
       } catch (err) {
         throw schemaHint(err);
@@ -1068,6 +1092,7 @@ async function uploadFilesDirect(files, { caption = null } = {}) {
       failed.push(err.message || file.name);
     }
   }
+  share.done();
   if (failed.length) toast(`${failed.length} de ${files.length} sin subir: ${failed[0]}`, 8000);
   else if (located === uploaded) toast(uploaded === 1 ? "Foto subida, con su ubicación" : `${uploaded} fotos subidas, todas con ubicación`);
   else if (located === 0) noLocationToast();
@@ -1116,6 +1141,15 @@ async function receiveSharedPhotos() {
   if (!getName()) return toast("Pon tu nombre en el perfil y vuelve a compartir las fotos.", 8000);
   toast(`Recibidas ${files.length} ${files.length === 1 ? "foto" : "fotos"} desde la galería`, 2500);
   await uploadFiles(files);
+}
+
+// Un reel o short compartido desde Instagram, YouTube o TikTok: queda escrito en el chat para enviarlo.
+function receiveSharedVideo() {
+  const text = new URLSearchParams(location.search).get("video");
+  if (!text) return;
+  history.replaceState(null, "", `${location.pathname}#chat`);
+  setView("chat");
+  composeChat(text);
 }
 
 // Un sitio compartido desde otra app (p. ej. Google Maps → Compartir → Viaje): se propone como actividad nueva.
@@ -1196,6 +1230,7 @@ async function exportPdf(options) {
   if (pdfBusy) return toast("Ya se está preparando el PDF…");
   pdfBusy = true;
   try {
+    await loadGames().catch(() => {}); // sin ellos el álbum sale igual, sin la parte de juegos
     await (await import("./pdf.js")).exportAlbumPdf(options);
   } finally {
     pdfBusy = false;
@@ -1204,6 +1239,7 @@ async function exportPdf(options) {
 
 onSettingChange((key) => {
   if (key === "theme") ctx.map?.setTheme(theme());
+  if (key === "offlinePhotos" && ctx.store?.mode === "supabase" && state.member) keepPhotosOffline();
   if (ctx.store) render();
 });
 
@@ -1235,7 +1271,9 @@ initPhotoCache();
 initEncuentro({ chips: () => state.view === "map" && ctx.map?.ready() && ($("#map-chips").innerHTML = renderChips()) });
 
 try {
-  ctx.actions = { go: setView, openActivity, showTripPhotos: showPhoto, openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson,
+  // Foto hecha con la cámara del chat sin señal: va a la cola y se publica en el chat al subir.
+  const uploadShot = ({ file, caption, taken_at }) => uploadFiles([file], { caption, takenAt: taken_at, toChat: true });
+  ctx.actions = { uploadShot, go: setView, openActivity, showTripPhotos: showPhoto, openDiscover, cameraChallenge, refresh, render, pickOnMap, focusPhotoOnMap, exportPdf, resumeSharedPlace, setSharing, focusPerson,
     alert: showAlert, ackChat, openChatMessage, postChatSocial, openChatPlan, openChatGame, ...iaApi,
     showCodeStep: (email) => { state.loginEmail = email; state.loginStep = "code"; render(); } };
   ctx.store = await createStore(scheduleRefresh, schedulePeople);
@@ -1257,10 +1295,12 @@ try {
   } catch {
     /* sin sessionStorage */
   }
-  await refresh();
   window.addEventListener("online", scheduleRefresh);
+  showSavedCopy();
+  await refresh();
   colaStart();
   await receiveSharedPhotos().catch((err) => console.warn("Fotos compartidas:", err.message || err));
+  receiveSharedVideo();
   await receiveSharedPlace().catch((err) => console.warn("Lugar compartido:", err.message || err));
 } catch (err) {
   console.error(err);
@@ -1271,18 +1311,5 @@ try {
 
 // Instalación y uso sin conexión: solo en HTTPS (en local se evita para no cachear versiones viejas).
 if ("serviceWorker" in navigator && location.protocol === "https:") {
-  // Durante una actualización "ready" puede referirse todavía al worker anterior.
-  let remembered;
-  const rememberModules = (worker) => {
-    if (!worker || remembered === worker) return;
-    remembered = worker;
-    const urls = performance.getEntriesByType("resource").map((r) => r.name)
-      .filter((url) => url.startsWith("https://cdn.jsdelivr.net/npm/") && url.endsWith("/+esm"));
-    worker?.postMessage({ type: "cache-modules", urls: [...new Set(urls)] });
-  };
-  navigator.serviceWorker.addEventListener("controllerchange", () => rememberModules(navigator.serviceWorker.controller));
-  navigator.serviceWorker.register("sw.js")
-    .then(() => navigator.serviceWorker.ready)
-    .then((registration) => rememberModules(registration.active))
-    .catch((err) => console.warn("Sin service worker:", err.message));
+  navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Sin service worker:", err.message));
 }

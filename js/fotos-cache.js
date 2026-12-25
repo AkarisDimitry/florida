@@ -1,14 +1,17 @@
-// Las fotos vistas conservan sus bytes por cuenta y ruta de Storage, aunque cambie la firma.
+// Las fotos conservan sus bytes en el móvil por cuenta y ruta de Storage, aunque cambie la firma: las que se ven y, en segundo
+// plano, todas las demás (Ajustes → «Fotos sin internet»), para poder verlas sin conexión.
 import { ctx, state } from "./state.js";
 import { esc } from "./util.js";
+import { settings } from "./settings.js";
 
 const prefix = "viaje-fotos-local-v1";
-const limits = { thumb: [160, 320 * 1024], full: [24, 2560 * 1024] };
+const limits = { thumb: [3000, 320 * 1024], full: [1200, 2560 * 1024] }; // [cuántas, peso máximo de cada una]
 const selector = "[data-foto-cache]";
 const mounted = new Map();
 const pending = new Map();
 let owner = null;
 let writes = Promise.resolve();
+let puts = 0;
 let observer;
 
 const pathOf = (photo, size) => size === "thumb" ? photo.thumb_path || photo.path : photo.path || photo.thumb_path;
@@ -64,6 +67,7 @@ export async function photoBlob(photo, size = "full") {
         writes = writes.then(async () => {
           if (owner !== scope) return;
           await cache.put(key, new Response(blob, { headers: { "Content-Type": blob.type } }));
+          if (++puts % 25) return; // recorrer la caché entera en cada foto sería lento
           const keys = await cache.keys();
           await Promise.all(keys.slice(0, Math.max(0, keys.length - count)).map((old) => cache.delete(old)));
         }).catch(() => {}); // si no hay cuota o el navegador bloquea la caché, se sigue viendo la foto
@@ -159,4 +163,79 @@ export function syncPhotoCache() {
   if (previous) writes = writes.then(() => Promise.all(
     Object.keys(limits).map((size) => globalThis.caches?.delete(cacheName(previous, size))),
   )).catch(() => {});
+}
+
+// ---------- guardar todas las fotos para verlas sin conexión ----------
+
+const wantedSizes = () =>
+  settings.offlinePhotos === "off" ? [] : settings.offlinePhotos === "thumbs" || navigator.connection?.saveData ? ["thumb"] : ["thumb", "full"];
+
+let keeping = null;
+let again = false;
+const handled = new Set(); // ya pedidas en esta sesión: una que no quepa no se vuelve a bajar en cada refresco
+const listeners = new Set();
+export const onPhotosKept = (fn) => listeners.add(fn);
+const tell = () => listeners.forEach((fn) => fn());
+
+// Cuántas fotos están ya completas en el móvil (en los tamaños que pide el ajuste).
+export async function offlinePhotoStatus() {
+  const sizes = wantedSizes();
+  const total = state.photos.length;
+  if (!owner || !globalThis.caches || !sizes.length) return { total, saved: 0, off: !sizes.length, running: false, sizes };
+  const have = await Promise.all(sizes.map(async (size) => new Set((await (await caches.open(cacheName(owner, size))).keys()).map((r) => r.url))));
+  const saved = state.photos.filter((p) => sizes.every((size, i) => have[i].has(cacheKey(pathOf(p, size))))).length;
+  return { total, saved, off: false, running: Boolean(keeping), sizes };
+}
+
+// Baja lo que falte (primero todas las miniaturas), de tres en tres y sin estorbar; quita las fotos que ya se borraron.
+async function keepNow() {
+  const scope = owner;
+  if (!scope || !globalThis.caches || navigator.onLine === false) return;
+  navigator.storage?.persist?.().catch(() => {}); // que el sistema no lo borre cuando necesite espacio
+  for (const size of wantedSizes()) {
+    if (owner !== scope) return; // se cerró la sesión a medias
+    const cache = await caches.open(cacheName(scope, size));
+    const have = new Set((await cache.keys()).map((r) => r.url));
+    const current = new Set(state.photos.map((p) => cacheKey(pathOf(p, size))));
+    // Con la lista vacía no se borra nada: puede que aún no haya cargado.
+    if (current.size) for (const url of have) if (!current.has(url)) await cache.delete(url);
+    const idOf = (p) => cacheName(scope, size) + cacheKey(pathOf(p, size));
+    const missing = state.photos.slice(0, limits[size][0]).filter((p) => !have.has(cacheKey(pathOf(p, size))) && !handled.has(idOf(p)));
+    let next = 0;
+    let fails = 0;
+    await Promise.all(
+      [0, 1, 2].map(async () => {
+        while (next < missing.length && fails < 5 && owner === scope && navigator.onLine !== false) {
+          const photo = missing[next++];
+          try {
+            await photoBlob(photo, size);
+            handled.add(idOf(photo));
+            fails = 0;
+          } catch {
+            fails++;
+          }
+          if (next % 10 === 0) tell();
+        }
+      }),
+    );
+  }
+}
+
+export function keepPhotosOffline() {
+  if (keeping) {
+    again = true; // llegaron fotos nuevas mientras tanto: se da otra vuelta
+    return keeping;
+  }
+  keeping = keepNow()
+    .catch((err) => console.warn("Fotos sin conexión:", err.message || err))
+    .finally(() => {
+      keeping = null;
+      if (again) {
+        again = false;
+        keepPhotosOffline();
+      }
+      tell();
+    });
+  tell();
+  return keeping;
 }

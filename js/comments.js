@@ -7,6 +7,8 @@ import { icon } from "./icons.js";
 import { esc, toast, ago, schemaHint } from "./util.js";
 import { hueOf } from "./ledger.js";
 import { prepareImage } from "./images.js";
+import { batchLocator } from "./fotoloc.js";
+import { chatBatch } from "./anunciar.js";
 import { pickFiles, canRecord, startRecording, cancelAllRecordings, clock } from "./media.js";
 import { reactionBarHtml } from "./reacciones.js";
 import { emojiPanelHtml, insertAtCursor, rememberEmoji } from "./emojis.js";
@@ -211,6 +213,7 @@ export async function submitComment(form) {
     try {
       if (b.photo && !b.photo.id) {
         const prepared = await prepareImage(b.photo.file);
+        await batchLocator().fill(prepared);
         b.photo.id = await ctx.store.addPhoto({ ...prepared, ...(kind === "activity" ? { activity_id: id } : {}) });
         partial = true;
       }
@@ -221,6 +224,11 @@ export async function submitComment(form) {
       // Si el comentario al que se respondía ya no existe, se envía como comentario nuevo.
       const reply_to = b.reply && state.comments.some((c) => c.id === b.reply && !c.reply_to) ? b.reply : null;
       await ctx.store.addComment({ ...(kind === "photo" ? { on_photo: id } : { activity_id: id }), body, reply_to, attached_photo: b.photo?.id ?? null, attached_audio: b.audio?.id ?? null });
+      if (b.photo?.id) {
+        const share = chatBatch();
+        share.add(b.photo.id);
+        share.done();
+      }
     } catch (err) {
       if (partial) ctx.actions.refresh().catch(() => {}); // para que lo ya subido se pueda quitar desde la pantalla
       throw schemaHint(err);

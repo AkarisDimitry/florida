@@ -130,6 +130,7 @@ export async function loadWeather(targets) {
     } catch (err) {
       console.warn("No se pudo obtener el tiempo:", err.message || err);
     }
+    for (const { day } of list) if (!result.has(day) && store[day]) result.set(day, store[day]); // sin conexión: el último dato
     persist(KEY, cache);
   }
   return result;

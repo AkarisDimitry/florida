@@ -27,8 +27,8 @@ export function matchingMessages(messages, saved, filter, query) {
 }
 
 const actions = [
-  ["gallery", "images", "Galería"], ["camera", "camera", "Cámara"], ["location", "pin", "Ubicación"],
-  ["invite", "calendarPlus", "Invitar"], ["poll", "poll", "Encuesta"], ["alert-open", "alert", "Alerta"],
+  ["camera", "camera", "Cámara"], ["gallery", "images", "Galería"], ["fun", "sparkle", "Diversión"], ["reel", "play", "Reel o Short"],
+  ["location", "pin", "Ubicación"], ["invite", "calendarPlus", "Invitar"], ["poll", "poll", "Encuesta"], ["alert-open", "alert", "Alerta"],
 ];
 
 export function toolsHtml() {
@@ -46,6 +46,13 @@ export function toolsHtml() {
 
 const header = (title) => `<div class="dialog-head"><h2 id="chat-panel-title">${title}</h2>
   <button type="button" class="icon-btn" data-chat="panel-close" aria-label="Cerrar">${icon("x")}</button></div>`;
+
+export function openPanel(panel, title, html) {
+  panel.className = "chat-panel";
+  panel.innerHTML = header(title) + html;
+  if (!panel.open) panel.showModal();
+  panel.scrollTop = 0;
+}
 
 export function messageOptions(panel, m, saved, mine, snippet, reactions, shared = false, art = false) {
   const option = (action, ico, label) => `<button type="button" data-chat="${action}" data-id="${esc(m.id)}">${icon(ico)}${label}</button>`;
