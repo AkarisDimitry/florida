@@ -110,7 +110,7 @@ async function refresh() {
   syncPresence();
   syncAvisos();
   if (supabase && state.member && !state.offline) {
-    keepPhotosOffline(); // en segundo plano, solo lo que falte
+    afterStartup(keepPhotosOffline); // en segundo plano, solo lo que falte
     announcePhotos(); // fotos subidas que aún no se han publicado en el chat
   }
 }
@@ -343,7 +343,18 @@ function render({ user = false } = {}) {
 // ---------- datos automáticos: tiempo y ciudad de cada día ----------
 
 let environmentKey = "";
+// Lo que no se ve al abrir (tiempo, Wikipedia, ciudades, descarga de fotos) espera unos segundos para no estorbar al chat.
+let startupDone = false;
+const startup = new Promise((resolve) => setTimeout(() => resolve((startupDone = true)), 3000));
+const afterStartup = (fn) => startup.then(() => fn());
+let environmentWaiting = false;
+
 async function refreshEnvironment() {
+  if (state.view === "chat" && !startupDone) {
+    if (!environmentWaiting) afterStartup(refreshEnvironment);
+    environmentWaiting = true;
+    return;
+  }
   const targets = dayTargets();
   const key = JSON.stringify(targets.map((t) => [t.day, t.lat.toFixed(1), t.lng.toFixed(1)]));
   if (key === environmentKey) return;

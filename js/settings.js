@@ -2,7 +2,7 @@
 import { read, persist } from "./state.js";
 
 const DEFAULTS = {
-  home: "map", // pantalla inicial, solo si no se sigue un enlace directo
+  home: "chat", // pantalla inicial, solo si no se sigue un enlace directo
   distance: "km", // km | mi
   temperature: "c", // c | f
   theme: "auto", // auto | light | dark
@@ -22,7 +22,11 @@ const DEFAULTS = {
 };
 
 const KEY = "viaje.ajustes";
-export const settings = { ...DEFAULTS, ...read(KEY, {}) };
+const saved = read(KEY, {});
+// Ahora la app abre en el chat. A quien ya tenía ajustes guardados con el valor de antes (el mapa) se le cambia una sola vez;
+// si después elige otra pantalla, incluido el mapa, se respeta.
+if (saved.home === "map" && !saved.chatHome) delete saved.home;
+export const settings = { ...DEFAULTS, ...saved, chatHome: true };
 const listeners = new Set();
 
 export function applyAppearance() {
