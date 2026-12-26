@@ -835,7 +835,7 @@ dialog section h3 { margin: 16px 0 8px; font-size: 0.74rem; font-weight: 700; le
 
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  :root:not([data-motion="on"]) *, :root:not([data-motion="on"]) *::before, :root:not([data-motion="on"]) *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
 
@@ -990,7 +990,7 @@ body[data-view="map"] .skeleton, body[data-view="gate"] .skeleton { display: non
 @keyframes flash { 0%, 91%, 94%, 100% { opacity: 0; } 92% { opacity: 0.32; } 95% { opacity: 0.2; } }
 @keyframes sway { to { transform: translateX(60px); } }
 :root[data-motion="off"] .fx { display: none; }
-@media (prefers-reduced-motion: reduce) { .fx { display: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .fx { display: none; } }
 
 /* ============ pantallas grandes: barra lateral y columnas ============ */
 @media (min-width: 1000px) {

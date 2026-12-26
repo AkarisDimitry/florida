@@ -7,7 +7,7 @@ const DEFAULTS = {
   distance: "km", // km | mi
   temperature: "c", // c | f
   theme: "auto", // auto | light | dark
-  animations: "auto", // auto (sigue al sistema) | off
+  animations: "auto", // auto (sigue al sistema) | on (siempre, aunque el sistema las reduzca) | off
   showOnline: true, // aparecer "en línea" para los demás viajeros
   shareBattery: true, // enviar el nivel de batería de este móvil junto con el latido (solo Chrome/Edge lo permiten)
   locatePhotos: true, // poner mi ubicación (la de ahora) a las fotos que no traen GPS
@@ -48,7 +48,7 @@ export function applyAppearance(style = settings.style) {
   else root.dataset.theme = settings.theme;
   if (settings.accent === "ocean") root.removeAttribute("data-accent");
   else root.dataset.accent = settings.accent;
-  if (settings.animations === "off") root.dataset.motion = "off";
+  if (["on", "off"].includes(settings.animations)) root.dataset.motion = settings.animations;
   else root.removeAttribute("data-motion");
 }
 

@@ -37,10 +37,13 @@ export function entranceEffect(mode,last,previous,random=Math.random()) {
 const colors=["#ff4879","#fac431","#12c099","#7c55ff","#28c9ff","#ff8030"];
 const rand=(a,b)=>a+Math.random()*(b-a);
 const move=(x,y,turn=0,scale=1)=>`translate3d(${x}px,${y}px,0) rotate(${turn}deg) scale(${scale})`;
-export function effectsAllowed() {
-  return document.documentElement.dataset.motion!=="off" && !matchMedia("(prefers-reduced-motion: reduce)").matches
-    && typeof Element.prototype.animate==="function";
+// "off": apagadas en Ajustes. "calm": el sistema pide menos movimiento (accesibilidad, ahorro de batería). "full": todas.
+export function motionLevel() {
+  const own=document.documentElement.dataset.motion;
+  if (own==="off" || typeof Element.prototype.animate!=="function") return "off";
+  return own!=="on" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "calm" : "full";
 }
+export const effectsAllowed=()=>motionLevel()==="full";
 
 // Una sola ráfaga por chat, confinada al historial o a la previsualización.
 // El navegador anima únicamente transformaciones y opacidad, sin un bucle permanente.

@@ -184,6 +184,6 @@
 }
 .fx-shaka { border-radius:42%; background:linear-gradient(currentColor,transparent 45%); }
 .fx-sun { border-radius:50%; background:radial-gradient(circle,currentColor,transparent 66%); }
-@media (prefers-reduced-motion:reduce) { .chat-fx { display:none; } }
+@media (prefers-reduced-motion:reduce) { :root:not([data-motion="on"]) .chat-fx { display:none; } }
 :root[data-motion="off"] .chat-fx { display:none; }
 .chat-view[data-sticker-motion="off"] .travel-sticker > span { animation:none; }

@@ -402,7 +402,7 @@ function onMessage(m, { silent = false } = {}) {
     if (!silent) paintBadge();
   }
   if (!silent) for (const fn of messageWatchers) fn(m);
-  if (!mine && !silent && m.kind === "texto" && Date.now() - Date.parse(m.created_at) < 30_000) receiveFun(m);
+  if (!silent && m.kind === "texto") receiveFun(m);
   if (!mine && m.kind === "alerta" && (!m.to_users || m.to_users.includes(me()))) receiveAlert(m);
 }
 
@@ -1245,29 +1245,42 @@ async function sendAlert() {
 
 const revealed = () => new Set(S.local?.read("sorpresas", []) ?? []);
 const seenFx = () => new Set(S.local?.read("fx-vistos", []) ?? []);
-const markFx = (id) => S.local?.write("fx-vistos", [...seenFx(), id].slice(-60));
-const playFun = (item) => fiesta.playInteraction(item, { myName: getName(), shakeTarget: root() });
+const markFx = (id) => S.local?.write("fx-vistos", [...seenFx(), id].slice(-200));
+function playFun(item, asked = false) {
+  const seen = fiesta.playInteraction(item, { myName: getName(), shakeTarget: root(), asked });
+  if (seen === "off" && asked) toast("Las animaciones están apagadas. Actívalas en Ajustes → Animaciones.");
+  if (seen !== "calm" || asked || S.local?.read("fx-aviso", false)) return;
+  S.local?.write("fx-aviso", true); // se explica una sola vez
+  toast("Tu teléfono reduce las animaciones (ahorro de batería o accesibilidad). Para ver los efectos completos: Ajustes → Animaciones → Siempre.", 9000);
+}
 
+// También los propios: pueden venir de otro dispositivo con la misma cuenta (los de aquí ya constan como vistos).
 function receiveFun(m) {
   const item = fiesta.interaction(m.body);
-  if (!fiesta.plays(item)) return;
+  if (!fiesta.plays(item) || seenFx().has(m.id)) return;
+  if (Date.now() - Date.parse(m.created_at) > 30_000) return playMissed(); // llegó tarde: la app estaba en segundo plano o sin conexión
   if (item.type === "five" && five.recent()) return markFx(m.id); // ya se vio al chocar
   if (S.visible && !document.hidden) {
     markFx(m.id);
     playFun(item);
-  } else if (item.type === "buzz") {
+  } else if (item.type === "buzz" && !isMine(m)) {
     navigator.vibrate?.([220, 80, 220]);
     toast(`📳 ${m.name} manda un zumbido`);
   }
 }
 
-// Al entrar en el chat se ve, una vez, el último efecto que llegó mientras no mirabas.
-function playMissed(unseen) {
-  const seen = seenFx();
-  const m = unseen.findLast((x) => !isMine(x) && Date.now() - Date.parse(x.created_at) < 86_400_000 && fiesta.plays(fiesta.interaction(x.body)));
-  if (!m || seen.has(m.id)) return;
-  markFx(m.id);
-  setTimeout(() => S.visible && playFun(fiesta.interaction(m.body)), 500);
+// Al entrar en el chat o volver a la app se ve, una vez, el último efecto del día que llegó mientras no mirabas.
+let missedTimer = null;
+function playMissed() {
+  clearTimeout(missedTimer); // pueden llegar varios seguidos al recuperar la conexión
+  missedTimer = setTimeout(() => {
+    if (!S.visible || document.hidden || !current(S.local)) return;
+    const seen = seenFx();
+    const missed = S.messages.filter((m) => m.kind === "texto" && !m._queued && !seen.has(m.id) && Date.now() - Date.parse(m.created_at) < 86_400_000 && fiesta.plays(fiesta.interaction(m.body))).slice(-100);
+    if (!missed.length) return;
+    S.local.write("fx-vistos", [...seen, ...missed.map((m) => m.id)].slice(-200)); // los anteriores no salen después
+    playFun(fiesta.interaction(missed.at(-1).body));
+  }, 500);
 }
 
 // Un mensaje de texto hecho por la app: entra en la misma cola que los escritos, así también sale sin señal.
@@ -1284,7 +1297,7 @@ function postText(body, { force = false } = {}) {
   const item = fiesta.interaction(m.body);
   if (fiesta.plays(item)) {
     markFx(m.id);
-    if (!(item.type === "five" && five.recent())) playFun(item);
+    if (!(item.type === "five" && five.recent())) playFun(item, true);
   }
   flushQueue();
   return true;
@@ -1856,7 +1869,7 @@ async function onClick(event) {
       return joinFive(id);
     case "fx-replay": {
       const item = fiesta.interaction(S.messages.find((m) => m.id === id)?.body);
-      if (item) playFun(item);
+      if (item) playFun(item, true);
       return;
     }
     case "burst": {
@@ -1988,6 +2001,7 @@ export function initChat() {
     if (S.visible) live?.sync(true);
     live?.checkRead();
     if (S.visible && S.dirty) positionOnEntry();
+    else if (S.visible) playMissed();
     catchUp();
   });
 }
@@ -2077,7 +2091,7 @@ function positionOnEntry() {
   }
   autosize();
   S.unseenBelow = unseen.length;
-  playMissed(unseen);
+  playMissed();
   takePendingText();
   if (pendingFocus || pendingCompose) return openChatMessage(pendingFocus, pendingCompose);
   const marker = q(".chat-unread");

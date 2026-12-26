@@ -3,7 +3,7 @@
 // la base de datos y un móvil sin actualizar lo lee como texto.
 import { esc } from "./util.js";
 import { icon } from "./icons.js";
-import { effectsAllowed } from "./chat-effects.js";
+import { effectsAllowed, motionLevel } from "./chat-effects.js";
 
 export const SCREEN_FX = [
   ["fuegos", "Fuegos artificiales", "🎆"], ["confeti", "Confeti", "🎉"], ["corazones", "Corazones", "💖"], ["globos", "Globos", "🎈"],
@@ -122,6 +122,9 @@ export function tickCountdowns(root) {
 
 // ---------- animaciones ----------
 
+let forced = false; // se está mostrando algo que la persona pidió a mano
+const allowed = () => forced || effectsAllowed();
+
 export const rand = (a, b) => a + Math.random() * (b - a);
 let layer = null;
 let clear = null;
@@ -212,7 +215,7 @@ export function burst(host, emojis, x, y, count, reach, size = [16, 30], delay =
 }
 
 export function playEffect(id) {
-  if (!effectsAllowed() || document.hidden) return;
+  if (!allowed() || document.hidden) return;
   const host = stage(id === "entreno" ? 4000 : undefined), w = innerWidth, h = innerHeight;
   if (id === "fuegos") {
     for (let k = 0; k < 4; k++) burst(host, [["✨", "💥"], ["⭐", "✨"], ["🌟", "✨"], ["💫", "✨"]][k], rand(w * 0.15, w * 0.85), rand(h * 0.15, h * 0.55), 18, Math.min(w, h) * 0.32, [14, 26], k * 420);
@@ -317,7 +320,7 @@ const MORE_FX = {
 // Dos manos que llegan de los lados, chocan y estallan.
 export function playFive(names = "") {
   navigator.vibrate?.([0, 420, 120, 60, 40]);
-  if (!effectsAllowed() || document.hidden) return;
+  if (!allowed() || document.hidden) return;
   const host = stage(), w = innerWidth, h = innerHeight, size = Math.min(170, w * 0.4), y = h * 0.4 - size / 2;
   for (const dir of [-1, 1]) {
     const hand = (x, turn, scale) => `translate3d(${x}px,0,0) rotate(${turn}deg) scale(${dir * scale},${scale})`;
@@ -331,7 +334,7 @@ export function playFive(names = "") {
 
 export function playThrow(id, forMe) {
   const t = THROWS.find((f) => f[0] === id);
-  if (!t || !effectsAllowed() || document.hidden) return;
+  if (!t || !allowed() || document.hidden) return;
   const host = stage(), w = innerWidth, h = innerHeight, size = forMe ? Math.min(w * 0.5, 210) : 120;
   piece(host, t[2], w / 2 - size / 2, h * 0.4 - size / 2, size, [
     { transform: at(-w * 0.55, h * 0.45, -200, 0.25), opacity: 0 },
@@ -346,7 +349,7 @@ export function playThrow(id, forMe) {
 
 export function buzz(target) {
   navigator.vibrate?.([220, 80, 220, 80, 320]);
-  if (!effectsAllowed() || !target?.animate || document.hidden) return;
+  if (!allowed() || !target?.animate || document.hidden) return;
   const frames = [0, -14, 13, -12, 11, -9, 8, -6, 4, -2, 0].map((x, i) => ({ transform: at(x, i % 2 ? 3 : -3, x / 8) }));
   target.animate(frames, { duration: 750, iterations: 2 });
 }
@@ -368,13 +371,43 @@ export function floatEmoji(emoji, rect) {
     { duration: 1600, easing: "ease-out" }).finished.finally(() => node.remove());
 }
 
-export function playInteraction(item, { myName, shakeTarget } = {}) {
+// Versión sin movimiento, para cuando el teléfono reduce las animaciones: el emoji grande aparece y se va.
+function playCalm(item) {
+  if (document.hidden) return;
+  const host = stage(2900), h = innerHeight, size = Math.min(190, innerWidth * 0.46);
+  host.classList.add("is-calm");
+  const fade = [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }];
+  piece(host, item.emoji, innerWidth / 2 - size / 2, h * 0.36 - size / 2, size, fade, 2800);
+  const text = item.type === "throw" ? `${item.name} para ${item.to}` : item.type === "five" ? item.names : item.type === "buzz" ? "¡Zumbido!" : item.name;
+  piece(host, text, 0, h * 0.36 + size * 0.75, Math.min(34, innerWidth / 13), fade, 2800, 0, "fiesta-caption");
+}
+
+// Devuelve cómo se vio: "full", "calm" (el sistema reduce el movimiento) u "off" (apagadas en Ajustes).
+// `asked`: lo pidió la propia persona al mandarlo o con «Ver otra vez», así que se ve entero aunque el sistema lo reduzca.
+export function playInteraction(item, { myName, shakeTarget, asked = false } = {}) {
+  const level = motionLevel();
+  if (level === "calm" && !asked) {
+    if (item.type === "buzz") navigator.vibrate?.([220, 80, 220, 80, 320]);
+    if (item.type === "five") navigator.vibrate?.([0, 420, 120, 60, 40]);
+    playCalm(item);
+    return level;
+  }
+  forced = level === "calm";
+  try {
+    play(item, myName, shakeTarget);
+  } finally {
+    forced = false;
+  }
+  return level;
+}
+
+function play(item, myName, shakeTarget) {
   if (item.type === "effect") playEffect(item.id);
   else if (item.type === "throw") playThrow(item.id, sameName(item.to, myName));
   else if (item.type === "five") playFive(item.names);
   else if (item.type === "buzz") {
     buzz(shakeTarget);
-    if (effectsAllowed()) burst(stage(), ["📳", "⚡"], innerWidth / 2 - 14, innerHeight * 0.4, 14, innerWidth * 0.4);
+    if (allowed()) burst(stage(), ["📳", "⚡"], innerWidth / 2 - 14, innerHeight * 0.4, 14, innerWidth * 0.4);
   }
 }
 

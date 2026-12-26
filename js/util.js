@@ -14,7 +14,7 @@ export const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 export const hasCoords = (o) => o != null && Number.isFinite(o.lat) && Number.isFinite(o.lng);
-export const reducedMotion = () => settings.animations === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reducedMotion = () => settings.animations === "off" || (settings.animations !== "on" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function groupBy(items, key) {
