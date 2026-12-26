@@ -1,5 +1,6 @@
 // Ajustes de cada persona (se guardan en este navegador): unidades, tema, animaciones y opciones del PDF.
 import { read, persist } from "./state.js";
+import { usePixelIcons } from "./icons.js";
 
 const DEFAULTS = {
   home: "chat", // pantalla inicial, solo si no se sigue un enlace directo
@@ -11,6 +12,7 @@ const DEFAULTS = {
   shareBattery: true, // enviar el nivel de batería de este móvil junto con el latido (solo Chrome/Edge lo permiten)
   locatePhotos: true, // poner mi ubicación (la de ahora) a las fotos que no traen GPS
   expenseLocation: "on", // on | off: poner mi ubicación a los gastos nuevos, para verlos en el mapa
+  style: "classic", // classic | pixel: aspecto de toda la app (css/pixel.css)
   accent: "ocean", // ocean | sunset | forest | grape | rose
   photosToChat: true, // publicar también en el chat las fotos que subo
   celebrations: true, // medallas y animaciones por la primera foto del día, la foto 100…
@@ -30,8 +32,18 @@ if (saved.home === "map" && !saved.chatHome) delete saved.home;
 export const settings = { ...DEFAULTS, ...saved, chatHome: true };
 const listeners = new Set();
 
-export function applyAppearance() {
+// `style` se puede pasar para probar un estilo sin guardarlo (editor «Personalizar»).
+let shownStyle = "classic";
+export function applyAppearance(style = settings.style) {
   const root = document.documentElement;
+  shownStyle = style === "pixel" ? "pixel" : "classic";
+  if (shownStyle === "pixel") {
+    root.dataset.style = "pixel";
+    import("./pixel.js").then((m) => shownStyle === "pixel" && usePixelIcons(m.PIXEL_ICONS), () => {}); // sin ellos quedan los de siempre
+  } else {
+    root.removeAttribute("data-style");
+    usePixelIcons(null);
+  }
   if (settings.theme === "auto") root.removeAttribute("data-theme");
   else root.dataset.theme = settings.theme;
   if (settings.accent === "ocean") root.removeAttribute("data-accent");

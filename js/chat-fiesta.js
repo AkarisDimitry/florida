@@ -10,7 +10,7 @@ export const SCREEN_FX = [
   ["nieve", "Nieve", "❄️"], ["disco", "Discoteca", "🪩"], ["avion", "¡Despegamos!", "✈️"], ["playa", "A la playa", "🏖️"],
   ["estrellas", "Estrellas fugaces", "🌠"], ["burbujas", "Burbujas", "🫧"], ["flamencos", "Desfile de flamencos", "🦩"], ["delfines", "Delfines", "🐬"],
   ["arcoiris", "Arcoíris", "🌈"], ["cohete", "Cohete", "🚀"], ["navidad", "Navidad", "🎄"], ["brindis", "3, 2, 1… ¡brindis!", "🥂"],
-  ["cocodrilo", "¡Cocodrilo!", "🐊"], ["ola", "La ola", "🙌"],
+  ["cocodrilo", "¡Cocodrilo!", "🐊"], ["ola", "La ola", "🙌"], ["entreno", "¡Vamos a entrenar!", "💪"],
 ];
 export const THROWS = [
   ["beso", "Beso", "💋"], ["abrazo", "Abrazo", "🤗"], ["agua", "Globo de agua", "💦"],
@@ -143,10 +143,37 @@ export function stage(life = 3400) {
   return layer;
 }
 
+// Con el estilo «Pixel art» los emojis de las animaciones se dibujan pequeños (18 o 30 píxeles) y se amplían sin suavizar.
+const pixelStyle = () => document.documentElement.dataset.style === "pixel";
+const sprites = new Map();
+function pixelEmoji(text, size) {
+  if (!/^\p{Extended_Pictographic}/u.test(text) || text.length > 14) return null;
+  const PX = size > 90 ? 30 : 18, key = PX + text;
+  if (!sprites.has(key)) {
+    const canvas = Object.assign(document.createElement("canvas"), { width: PX, height: PX }), g = canvas.getContext("2d");
+    if (!g) return null;
+    g.font = `${PX - 3}px system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, PX / 2, PX / 2 + 1);
+    const data = g.getImageData(0, 0, PX, PX);
+    for (let i = 3; i < data.data.length; i += 4) data.data[i] = data.data[i] > 105 ? 255 : 0; // bordes duros
+    g.putImageData(data, 0, 0);
+    sprites.set(key, canvas.toDataURL());
+  }
+  const image = new Image();
+  image.className = "fiesta-pixel";
+  image.alt = "";
+  image.src = sprites.get(key);
+  return image;
+}
+
 // El navegador solo anima transform y opacity: sin bucle propio y sin gasto cuando termina.
 export function piece(host, content, x, y, size, frames, duration, delay = 0, cls = "", easing = "cubic-bezier(.3,.6,.4,1)") {
   const node = document.createElement("i");
-  node.textContent = content;
+  const pixels = pixelStyle() && pixelEmoji(content, size);
+  if (pixels) node.append(pixels);
+  else node.textContent = content;
   if (cls) node.className = cls;
   node.style.cssText = `left:${x}px;top:${y}px;font-size:${size}px`;
   host.append(node);
@@ -186,7 +213,7 @@ export function burst(host, emojis, x, y, count, reach, size = [16, 30], delay =
 
 export function playEffect(id) {
   if (!effectsAllowed() || document.hidden) return;
-  const host = stage(), w = innerWidth, h = innerHeight;
+  const host = stage(id === "entreno" ? 4000 : undefined), w = innerWidth, h = innerHeight;
   if (id === "fuegos") {
     for (let k = 0; k < 4; k++) burst(host, [["✨", "💥"], ["⭐", "✨"], ["🌟", "✨"], ["💫", "✨"]][k], rand(w * 0.15, w * 0.85), rand(h * 0.15, h * 0.55), 18, Math.min(w, h) * 0.32, [14, 26], k * 420);
   } else if (id === "confeti") {
@@ -210,6 +237,20 @@ export function playEffect(id) {
 
 const steps = (n, frame) => Array.from({ length: n + 1 }, (_, i) => frame(i / n, i));
 const MORE_FX = {
+  // Tres repeticiones contadas, pesas que suben y bajan, y todos corriendo, en bici y nadando por abajo.
+  entreno(host, w, h) {
+    navigator.vibrate?.([70, 530, 70, 530, 70, 530, 240]);
+    host.classList.add("is-gym");
+    const size = Math.min(190, w * 0.46), x = w / 2 - size / 2, y = h * 0.34;
+    const rep = [[0, 0], [0.1, -1], [0.2, 0], [0.3, -1], [0.4, 0], [0.5, -1], [0.58, 0], [0.9, 0]];
+    piece(host, "🏋️", x, y, size, [{ transform: at(0, 60, 0, 0.3), opacity: 0 }, ...rep.map(([t, up]) => ({ transform: `translate3d(0,${up * 26}px,0) scale(${up ? 1.06 : 1.1},${up ? 1.12 : 0.98})`, opacity: 1, offset: 0.08 + t * 0.92 })), { transform: at(0, -30, 0, 1.3), opacity: 0 }], 3500);
+    for (const dir of [-1, 1]) piece(host, "💪", w / 2 - 34 + dir * w * 0.34, y + size * 0.4, 68, [{ transform: `scale(${-dir * 0.2},.2)`, opacity: 0 }, ...rep.map(([t, up]) => ({ transform: `scale(${-dir * (up ? 1.45 : 1)},${up ? 1.45 : 1}) rotate(${up ? -14 : 4}deg)`, opacity: 1, offset: 0.08 + t * 0.92 })), { transform: `scale(${-dir * 2},2)`, opacity: 0 }], 3500);
+    ["1", "2", "3"].forEach((n, i) => piece(host, n, w / 2 - 50, y - 165, 130, [{ transform: at(0, 20, -12, 2), opacity: 0 }, { transform: at(0, 0, 0, 1), opacity: 1, offset: 0.3 }, { transform: at(0, 0, 0, 1), opacity: 1, offset: 0.7 }, { transform: at(0, -20, 0, 0.7), opacity: 0 }], 600, 480 + i * 640, "fiesta-number"));
+    for (let i = 0; i < 3; i++) burst(host, ["💦", "💧"], w / 2, y + 20, 7, w * 0.3, [16, 26], 620 + i * 640);
+    ["🏃‍♀️", "🏃", "🚴‍♀️", "🏊", "🏃‍♂️", "🚴", "⛹️"].forEach((who, i) => piece(host, who, w + 10, h - 150 + (i % 2) * 34, 54, steps(14, (u, k) => ({ transform: at(-u * (w + 110), k % 2 ? -14 : 0, k % 2 ? -5 : 4), opacity: 1 })), 1900, 150 + i * 210, "", "linear"));
+    burst(host, ["🔥", "⚡", "⭐", "💥"], w / 2, y + size / 2, 26, w * 0.6, [22, 40], 2350);
+    piece(host, "¡Vamos a entrenar!", 0, y + size * 1.3, Math.min(38, w / 11), [{ transform: at(0, 24, -3, 0.4), opacity: 0 }, { transform: at(0, 0, 1, 1.12), opacity: 1, offset: 0.12 }, { transform: at(0, 0), opacity: 1, offset: 0.2 }, { transform: at(0, 0), opacity: 1, offset: 0.88 }, { transform: at(0, -20), opacity: 0 }], 2900, 500, "fiesta-caption");
+  },
   estrellas(host, w, h) {
     host.classList.add("is-night");
     for (let i = 0; i < 26; i++) piece(host, "✦", rand(0, w), rand(0, h * 0.8), rand(8, 18), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }, { opacity: 0 }], 3000, rand(0, 300), "fiesta-star");

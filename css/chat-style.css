@@ -76,7 +76,6 @@
 }
 .look-tabs { display:flex; gap:3px; padding:4px; border-radius:16px; background:var(--surface-2); }
 .look-tabs button { min-height:37px; flex:1; color:var(--muted); background:none; padding:5px 1px; border-radius:12px; }
-.look-tabs button:nth-child(2) { flex:1.4; }
 .look-tabs button[aria-pressed="true"] { color:var(--accent); background:var(--surface); box-shadow:var(--shadow-sm); }
 .look-options {
   overflow-y:auto; min-height:0; overscroll-behavior:contain; scrollbar-width:thin;
@@ -104,7 +103,8 @@
 }
 .look-effects img,.look-effects span { width:clamp(32px,5dvh,44px); aspect-ratio:1; object-fit:contain; }
 .look-effects span { display:grid; place-items:center; background:linear-gradient(145deg,#744fe1,#db499b); color:white; border-radius:40% 56% 43% 61%; transform:rotate(-9deg); }
-.look-fonts { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.look-fonts { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.look-walls { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .look-fonts b { font-size:1.52rem; }
 .look-size { display:flex; align-items:center; gap:10px; font-size:.8rem; padding-bottom:8px; }
 .look-size span:last-child { font-size:1.5rem; }

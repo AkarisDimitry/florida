@@ -465,6 +465,7 @@ body.chat-keyboard .kp-chips { display:none; }
 .fiesta-fx.is-disco { animation: fiesta-disco 0.8s linear 4; }
 @keyframes fiesta-disco { 0%, 100% { background: rgba(124, 85, 255, 0.16); } 33% { background: rgba(255, 54, 184, 0.16); } 66% { background: rgba(4, 223, 253, 0.16); } }
 
+.fiesta-fx.is-gym { background: linear-gradient(rgba(20, 12, 44, 0.5), rgba(190, 50, 40, 0.34)); }
 .fiesta-fx.is-night { background: linear-gradient(rgba(12, 18, 58, 0.72), rgba(48, 32, 92, 0.5)); }
 .fiesta-fx .fiesta-star { color: #fff6c9; }
 .fiesta-fx .fiesta-comet { height: 4px; border-radius: 4px; background: linear-gradient(90deg, #fff, rgba(255, 236, 150, 0.9) 25%, transparent); box-shadow: 0 0 14px rgba(255, 244, 190, 0.8); }

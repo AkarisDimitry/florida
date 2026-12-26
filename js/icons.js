@@ -57,6 +57,21 @@ const PATHS = {
   bell: '<path d="M6 17.5V11a6 6 0 0 1 12 0v6.5l1.5 1.5h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
 };
 
+export const ICON_NAMES = Object.keys(PATHS);
+
+// Estilo «Pixel art» (js/pixel.js): los mismos iconos dibujados en una cuadrícula de 16 × 16.
+let pixels = null;
+const drawing = (name) => pixels?.[name]
+  ? `<g transform="scale(1.5)" fill="currentColor" stroke="none" shape-rendering="crispEdges"><path d="${pixels[name]}"/></g>`
+  : PATHS[name] ?? "";
+
+// Cambia de estilo también los iconos que ya están en pantalla.
+export function usePixelIcons(map) {
+  if (pixels === map) return;
+  pixels = map;
+  for (const node of document.querySelectorAll("svg.ico[data-ico]")) node.innerHTML = drawing(node.dataset.ico);
+}
+
 export function icon(name, size = 20) {
-  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] ?? ""}</svg>`;
+  return `<svg class="ico" data-ico="${name}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${drawing(name)}</svg>`;
 }

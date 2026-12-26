@@ -2,7 +2,7 @@
 // La copia se renueva ENTERA: cuando hay una publicación nueva se descarga en otra caché, en segundo plano, y se estrena al
 // abrir o recargar; así nunca se mezclan archivos de dos versiones. También guarda las librerías, el mapa ya visto y los avisos.
 // Supabase, rutas y búsquedas van siempre a la red (las fotos y los datos los guarda la propia página).
-const VERSION = "v66";
+const VERSION = "v67";
 const FIELD_LEAGUE_ASSETS = "viaje-field-league-art-v2";
 const ALISIOS_ASSETS = "viaje-alisios-v8-hd";
 const LIBS = "viaje-libs"; // librerías de otros servidores, con versión fija en la dirección: valen para siempre
@@ -42,6 +42,7 @@ const SHELL_FILES = [
   "css/ia.css", "js/ia.js", "js/ia-contexto.js", "js/ia-dialogos.js", // ayudas de IA (✨)
   "css/avisos.css", "js/avisos.js", "js/avisos-push.js", "icons/badge.png", // avisos: alertas en pantalla, campana y notificaciones
   "css/entrenos.css", "js/mas.js", "js/entrenos/index.js", "js/entrenos/datos.js", "js/entrenos/grabar.js", "js/entrenos/calculo.js", "js/entrenos/gpx.js", // entrenamientos y la pestaña «Más»
+  "css/pixel.css", "js/pixel.js", "fuentes/pixel/jersey-10.woff2", "fuentes/pixel/jersey-15.woff2", "img/pixel/playa-dia.png", "img/pixel/playa-noche.png", "img/pixel/cielo-dia.png", "img/pixel/cielo-noche.png", "img/pixel/astro-dia.png", "img/pixel/astro-noche.png", // estilo «Pixel art»
   "css/categorias.css", "js/categorias.js", "js/gastopresets.js", "js/gastoloc.js", "js/mapgastos.js", // categorías de gasto, atajos, ubicación del gasto y gastos en el mapa
 ];
 // Lo imprescindible para abrir la app se descarga entero antes de usar una copia. Lo de los juegos es opcional: llega después.

@@ -1,0 +1,108 @@
+/* Letra y estilo «Pixel art». La letra solo se descarga si alguien la usa. */
+@font-face {
+  font-family: "Viaje Pixel"; src: url("../fuentes/pixel/jersey-15.woff2") format("woff2");
+  font-weight: 100 599; font-display: swap; size-adjust: 119%; ascent-override: 84%; descent-override: 20%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Viaje Pixel"; src: url("../fuentes/pixel/jersey-10.woff2") format("woff2");
+  font-weight: 600 900; font-display: swap; size-adjust: 128%; ascent-override: 78%; descent-override: 19%; line-gap-override: 0%;
+}
+
+/* ---------- fondo de playa: también se puede elegir suelto en Personalizar → Fondo ---------- */
+:root {
+  --px-sky: linear-gradient(#8fd3f4 0 22%, #a5def7 22% 44%, #bde8f9 44% 66%, #d6f2f6 66%);
+  --px-cielo: url("../img/pixel/cielo-dia.png"); --px-playa: url("../img/pixel/playa-dia.png"); --px-astro: url("../img/pixel/astro-dia.png");
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --px-sky: linear-gradient(#0d1233 0 22%, #141b45 22% 44%, #1d2558 44% 66%, #2a2f6b 66%);
+    --px-cielo: url("../img/pixel/cielo-noche.png"); --px-playa: url("../img/pixel/playa-noche.png"); --px-astro: url("../img/pixel/astro-noche.png");
+  }
+}
+:root[data-theme="dark"] {
+  --px-sky: linear-gradient(#0d1233 0 22%, #141b45 22% 44%, #1d2558 44% 66%, #2a2f6b 66%);
+  --px-cielo: url("../img/pixel/cielo-noche.png"); --px-playa: url("../img/pixel/playa-noche.png"); --px-astro: url("../img/pixel/astro-noche.png");
+}
+[data-wall="pixel"]:is(.chat-view, .look-preview, .look-sample),
+:root[data-style="pixel"] [data-wall="travel"]:is(.chat-view, .look-preview),
+:root[data-style="pixel"] body::before {
+  background: var(--px-playa) center bottom / 480px auto repeat-x, var(--px-astro) 88% 64px / 60px auto no-repeat, var(--px-cielo) center top / 480px auto repeat-x, var(--px-sky);
+  image-rendering: pixelated;
+}
+[data-wall="pixel"] > *, :root[data-style="pixel"] [data-wall="travel"] > * { image-rendering: auto; }
+[data-wall="pixel"]:is(.look-preview, .look-sample), :root[data-style="pixel"] .look-preview[data-wall="travel"] { background-size: 320px auto, 40px auto, 320px auto, auto; background-position: center bottom, 88% 8px, center top, 0 0; }
+.look-sample[data-wall="pixel"] { background-size: 160px auto, 20px auto, 160px auto, auto; background-position: 30% bottom, 88% 4px, center top, 0 0; }
+
+/* ---------- elegir estilo ---------- */
+.look-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.chat-look .look-styles button { display: grid; justify-items: start; gap: 4px; padding: 8px; text-align: left; color: var(--text); background: var(--surface-2); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.chat-look .look-styles button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 3px var(--accent); }
+.look-styles button > b { font-size: 1rem; }
+.look-styles button > span { font-size: .78rem; font-weight: 500; color: var(--muted); line-height: 1.3; }
+.look-mini { position: relative; display: block; width: 100%; height: 96px; overflow: hidden; font-style: normal; background: linear-gradient(135deg, #d8eeff, #dcf7ee); border-radius: 11px; }
+.look-mini b { position: absolute; left: 9px; top: 5px; font: 700 1.6rem system-ui, sans-serif; color: #0f172a; }
+.look-mini u { position: absolute; left: 9px; bottom: 34px; width: 52%; height: 18px; border-radius: 9px 9px 9px 3px; background: #fff; }
+.look-mini u + u { left: auto; right: 9px; bottom: 9px; border-radius: 9px 9px 3px 9px; background: #0369a1; }
+.look-mini[data-mini="pixel"] { background: url("../img/pixel/playa-dia.png") 20% bottom / 160px auto repeat-x, #a5def7; image-rendering: pixelated; }
+.look-mini[data-mini="pixel"] b { font-family: "Viaje Pixel", monospace; color: #2b2140; }
+:root .look-mini[data-mini="pixel"] u { border-radius: 0; background: #fffdf5; box-shadow: 0 -2px #2b2140, 0 2px #2b2140, -2px 0 #2b2140, 2px 0 #2b2140; }
+:root .look-mini[data-mini="pixel"] u + u { background: #ff7fa8; }
+
+/* ---------- estilo «Pixel art» en toda la app ----------
+   El contorno se hace con cuatro sombras rectas: al faltar las esquinas quedan escalonadas, como un marco de videojuego.
+   Los juegos (.game), la cámara y el mapa conservan su propio dibujo; las fotos no se tocan. */
+:root[data-style="pixel"] {
+  --app-face: "Viaje Pixel"; --ink: #2b2140;
+  --edge: 0 -2px 0 0 var(--ink), 0 2px 0 0 var(--ink), -2px 0 0 0 var(--ink), 2px 0 0 0 var(--ink);
+  --bg: #bde8f9; --surface: #fffdf5; --surface-2: #f6ecd9; --text: #2b2140; --muted: #63587a;
+  --line: rgb(43 33 64 / .22); --glass: #fffdf5; --glass-line: transparent; --glass-solid: #fffdf5;
+  --grad: linear-gradient(var(--accent) 0 0);
+  --radius: 0px; --radius-sm: 0px;
+  --shadow-sm: var(--edge); --shadow: var(--edge), 4px 6px 0 0 rgb(43 33 64 / .22); --shadow-lg: var(--edge), 0 8px 0 0 rgb(43 33 64 / .25);
+  --ease: steps(5, end); --spring: steps(4, end);
+  background: #bde8f9;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-style="pixel"]:not([data-theme="light"]) {
+    --ink: #7f8ce0; --bg: #141b45; --surface: #1f2658; --surface-2: #2b3370; --text: #f4f1ff; --muted: #b6bbe6;
+    --line: rgb(180 190 255 / .28); --glass: #1f2658; --glass-solid: #1f2658; background: #141b45;
+    --shadow: var(--edge), 4px 6px 0 0 rgb(0 0 0 / .35); --shadow-lg: var(--edge), 0 8px 0 0 rgb(0 0 0 / .4);
+  }
+}
+:root[data-style="pixel"][data-theme="dark"] {
+  --ink: #7f8ce0; --bg: #141b45; --surface: #1f2658; --surface-2: #2b3370; --text: #f4f1ff; --muted: #b6bbe6;
+  --line: rgb(180 190 255 / .28); --glass: #1f2658; --glass-solid: #1f2658; background: #141b45;
+  --shadow: var(--edge), 4px 6px 0 0 rgb(0 0 0 / .35); --shadow-lg: var(--edge), 0 8px 0 0 rgb(0 0 0 / .4);
+}
+:root[data-style="pixel"] body { background: none; font-family: "Viaje Pixel", system-ui, sans-serif; letter-spacing: .01em; }
+:root[data-style="pixel"] body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+:root[data-style="pixel"] body:is([data-view="games"], [data-view="map"])::before { content: none; }
+:root[data-style="pixel"] :is(h1, h2, h3, strong, .btn) { letter-spacing: .01em; }
+:root[data-style="pixel"] :is(input, select, textarea) { font-family: inherit; }
+:root[data-style="pixel"] body *:not(.game *, .camara *, #map *, .fiesta-fx *, .fx *, .celebra, .celebra *, .look-mini[data-mini="classic"], .look-mini[data-mini="classic"] *),
+:root[data-style="pixel"] body *:not(.game *, .camara *, #map *, .fiesta-fx *, .fx *, .celebra, .celebra *, .look-mini[data-mini="classic"], .look-mini[data-mini="classic"] *)::before, :root[data-style="pixel"] body *:not(.game *, .camara *, #map *, .fiesta-fx *, .fx *, .celebra, .celebra *, .look-mini[data-mini="classic"], .look-mini[data-mini="classic"] *)::after { border-radius: 0 !important; }
+:root[data-style="pixel"] *:not(.game *) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* Títulos sobre el cielo: siempre en un cartel legible. */
+:root[data-style="pixel"] :is(.appbar, .chat-head) { border-bottom: 0; box-shadow: 0 3px 0 0 var(--ink); }
+
+/* Textos sueltos: con su propio cartel, para que la playa y las estrellas no los tapen. */
+:root[data-style="pixel"] :is(.day > .empty, .free-days, .filter-more, .plan-summary, .page > .hint) { background: var(--surface); box-shadow: 0 0 0 4px var(--surface); }
+
+/* Botones con relieve que se hunden al tocarlos */
+:root[data-style="pixel"] .btn { border: 0; margin: 2px; box-shadow: var(--edge), inset 0 -4px 0 0 rgb(43 33 64 / .14); }
+:root[data-style="pixel"] .btn.primary { box-shadow: var(--edge), inset 0 -4px 0 0 rgb(0 0 0 / .25), inset 0 3px 0 0 rgb(255 255 255 / .3); }
+:root[data-style="pixel"] .btn:active { transform: translateY(3px); box-shadow: var(--edge); }
+:root[data-style="pixel"] .today .meetup-btn:not(.is-live) { color: #fff; }
+:root[data-style="pixel"] .btn.ghost { box-shadow: none; }
+:root[data-style="pixel"] dialog .icon-btn:focus-visible { outline-width: 2px; outline-offset: -2px; }
+:root[data-style="pixel"] .tab-chat-icon { box-shadow: var(--edge), 0 0 0 5px var(--surface); }
+:root[data-style="pixel"] :is(.mas-card, .list-btn) { border: 0; box-shadow: var(--shadow); }
+:root[data-style="pixel"] .day-head { background: var(--surface); box-shadow: var(--edge); }
+/* En las páginas la playa va más pequeña, para que casi toda quede detrás de la barra y no estorbe al texto. */
+:root[data-style="pixel"] body:not([data-view="chat"])::before { background-size: 320px auto, 60px auto, 480px auto, auto; }
+:root[data-style="pixel"] :focus-visible { outline-width: 3px; outline-offset: 3px; }
+
+/* Emojis de las animaciones */
+.fiesta-fx .fiesta-pixel { display: block; width: 1.15em; height: 1.15em; image-rendering: pixelated; }
+:root[data-style="pixel"] .fiesta-fx :is(.fiesta-number, .fiesta-caption, .celebra-letter) { font-family: "Viaje Pixel", system-ui; text-shadow: 3px 3px 0 #2b2140, -2px 0 0 #2b2140, 0 -2px 0 #2b2140, 2px 0 0 #2b2140, 0 2px 0 #2b2140; }

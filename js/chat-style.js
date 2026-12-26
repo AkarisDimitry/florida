@@ -1,4 +1,5 @@
 import { icon } from "./icons.js";
+import { settings, setSetting, applyAppearance } from "./settings.js";
 import { toast } from "./util.js";
 import { decodePhoto, PHOTO_ACCEPT } from "./formatos.js";
 import { effects, effectById, effectsAllowed, effectPlayer, entranceEffect, stickerEffect } from "./chat-effects.js";
@@ -11,11 +12,14 @@ const palettes=[
   ["iris","Lavanda","#6334b4","#3c48a7","#ede4ff","#c9afff"],
   ["ink","Tinta","#253557","#35496c","#dfe7f4","#bfcef5"],
 ];
-const walls=[["travel","Viaje"],["miami","Miami"],["waves","Olas"],["sky","Cielo"],["plain","Liso"],["photo","Mi foto"]];
+const walls=[["travel","Viaje"],["miami","Miami"],["waves","Olas"],["sky","Cielo"],["plain","Liso"],["pixel","Píxel"],["photo","Mi foto"]];
 const fonts=[
-  ["system","Sistema","system-ui, sans-serif"],["round","Redonda","ui-rounded, 'Arial Rounded MT Bold', 'Trebuchet MS', Verdana, sans-serif"],
+  ["system","Sistema","var(--app-face, system-ui), sans-serif"],["round","Redonda","ui-rounded, 'Arial Rounded MT Bold', 'Trebuchet MS', Verdana, sans-serif"],
   ["book","Libro","Georgia, 'Times New Roman', serif"],["mono","Mono","ui-monospace, Menlo, Consolas, monospace"],
+  ["pixel","Píxel","'Viaje Pixel', ui-monospace, monospace"],
 ];
+// Aspecto de toda la app (no solo del chat): se guarda en los ajustes del dispositivo.
+const styles=[["classic","Clásico","Como siempre"],["pixel","Pixel art","Letra, iconos y fondos de videojuego"]];
 const defaults={palette:"app",wall:"travel",font:"system",size:16,bold:false,entry:true,stickers:true,effect:"auto",photo:""};
 const inList=(list,id)=>list.some(([key])=>key===id);
 export function cleanLook(raw) {
@@ -72,6 +76,11 @@ async function localPhoto(file) {
 const pressed=on=>`aria-pressed="${on}"`;
 const toggle=(key,title,checked)=>`<label class="look-switch">${title}<input type="checkbox" data-option="${key}" ${checked?"checked":""}></label>`;
 function controls(tab,draft) {
+  if (tab==="style") return `<strong>Estilo de toda la app</strong>
+    <div class="look-styles">${styles.map(([id,title,text])=>`<button type="button" data-app-style="${id}" ${pressed(id===draft.style)}>
+      <i class="look-mini" data-mini="${id}" aria-hidden="true"><b>Aa</b><u></u><u></u></i><b>${title}</b><span>${text}</span></button>`).join("")}</div>
+    <small>Cambia el Plan, el Mapa, las Fotos, el Chat y los menús, solo en este dispositivo. Tus fotos se ven igual que siempre.</small>
+    <small>¿Solo quieres la letra o el fondo? Están en «Texto» y en «Fondo».</small>`;
   if (tab==="text") return `<div class="look-field"><strong>Tamaño del texto</strong><output for="look-size">${draft.size} px</output></div>
     <div class="look-size"><span>A</span><input id="look-size" aria-label="Tamaño del texto" type="range" min="14" max="24" value="${draft.size}"><span>A</span></div>
     <strong>Tipografía</strong><div class="look-fonts">${fonts.map(([id,label,font])=>`<button type="button" data-font="${id}" ${pressed(id===draft.font)}><b style="font-family:${font}">Aa</b>${label}</button>`).join("")}</div>
@@ -162,19 +171,19 @@ export function chatStyle({local,root,current,stick,resize,latest}) {
   function open() {
     if (!active() || dialog) return;
     stop();
-    let draft={...value},tab="effects",photoJob=0,previous=lastEntry,resetEffects=false;
+    let draft={...value,style:settings.style},tab="effects",photoJob=0,previous=lastEntry,resetEffects=false;
     const sheet=document.createElement("dialog");
     dialog=sheet;
     sheet.className="chat-look";
     sheet.setAttribute("aria-labelledby","look-heading");
-    sheet.innerHTML=`<header class="dialog-head"><h2 id="look-heading">Personalizar chat</h2>
+    sheet.innerHTML=`<header class="dialog-head"><h2 id="look-heading">Personalizar</h2>
         <button type="button" data-cancel class="icon-btn" aria-label="Cerrar sin guardar">${icon("x")}</button></header>
       <div class="look-preview" aria-label="Vista previa">
         <div class="look-chat"><p>¿Vamos a la playa?</p><p>¡Dale, ya salgo! 🤙</p></div>
         <button type="button" data-play>${icon("sparkle",16)} Probar</button>
       </div>
       <div class="look-tabs" role="group" aria-label="Personalización">
-        <button type="button" data-tab="effects">Efectos</button><button type="button" data-tab="color">Fondo y color</button><button type="button" data-tab="text">Texto</button>
+        <button type="button" data-tab="effects">Efectos</button><button type="button" data-tab="style">Estilo</button><button type="button" data-tab="color">Fondo</button><button type="button" data-tab="text">Texto</button>
       </div>
       <div class="look-options"></div><small role="status" hidden></small>
       <footer><button type="button" data-reset>Restablecer</button><button type="button" data-save class="btn primary">Guardar</button></footer>`;
@@ -239,12 +248,14 @@ export function chatStyle({local,root,current,stick,resize,latest}) {
       if ("cancel" in d) return sheet.close();
       if ("play" in d) return demo();
       if ("save" in d) {
-        if (!local.write("look",draft)) return note("Falta espacio en el dispositivo. Probá con un fondo sin foto.");
+        const {style,...look}=draft;
+        if (!local.write("look",look)) return note("Falta espacio en el dispositivo. Probá con un fondo sin foto.");
         if (resetEffects) {
           overrides.clear();
           local.write("sticker-fx",null);
         }
-        value=draft;
+        value=look;
+        if (style!==settings.style) setSetting("style",style);
         stick(()=>{decorate(root,value);resize();});
         sheet.close();
         return;
@@ -252,6 +263,7 @@ export function chatStyle({local,root,current,stick,resize,latest}) {
       if ("replace" in d || d.background==="photo" && !draft.photo) return q("[data-picture]").click();
       if (d.tab) {tab=d.tab;options.scrollTop=0;}
       if (d.effect) {draft.effect=d.effect;draft.entry=true;}
+      if (d.appStyle) {draft.style=d.appStyle;applyAppearance(draft.style);}
       if (d.font) draft.font=d.font;
       if (d.paletteChoice) draft.palette=d.paletteChoice;
       if (d.background) draft.wall=d.background;
@@ -259,7 +271,7 @@ export function chatStyle({local,root,current,stick,resize,latest}) {
         draft.photo="";
         if (draft.wall==="photo") draft.wall="travel";
       }
-      if ("reset" in d) {draft={...defaults};resetEffects=true;options.scrollTop=0;}
+      if ("reset" in d) {draft={...defaults,style:"classic"};applyAppearance(draft.style);resetEffects=true;options.scrollTop=0;}
       ++photoJob;
       q("[data-save]").disabled=false;
       note("");
@@ -268,6 +280,7 @@ export function chatStyle({local,root,current,stick,resize,latest}) {
       if (d.effect) demo();
     };
     sheet.onclose=()=>{
+      applyAppearance(); // si se cierra sin guardar vuelve el estilo de antes
       player.stop();
       sheet.remove();
       if (dialog===sheet) dialog=null;
